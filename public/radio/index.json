@@ -1,0 +1,274 @@
+[
+ {
+  "id": "count-10",
+  "v": 7.05,
+  "duration": 0.393,
+  "lead": 0.006,
+  "role": "director",
+  "text": "Ten."
+ },
+ {
+  "id": "count-9",
+  "v": 8.05,
+  "duration": 0.468,
+  "lead": 0.006,
+  "role": "director",
+  "text": "Nine."
+ },
+ {
+  "id": "count-8",
+  "v": 9.05,
+  "duration": 0.374,
+  "lead": 0.004,
+  "role": "director",
+  "text": "Eight."
+ },
+ {
+  "id": "count-7",
+  "v": 10.05,
+  "duration": 0.491,
+  "lead": 0.05,
+  "role": "director",
+  "text": "Seven."
+ },
+ {
+  "id": "count-6",
+  "v": 11.05,
+  "duration": 0.482,
+  "lead": 0.05,
+  "role": "director",
+  "text": "Six."
+ },
+ {
+  "id": "count-5",
+  "v": 12.05,
+  "duration": 0.452,
+  "lead": 0.01,
+  "role": "director",
+  "text": "Five."
+ },
+ {
+  "id": "count-4",
+  "v": 13.05,
+  "duration": 0.398,
+  "lead": 0.05,
+  "role": "director",
+  "text": "Four."
+ },
+ {
+  "id": "count-3",
+  "v": 14.05,
+  "duration": 0.37,
+  "lead": 0.013,
+  "role": "director",
+  "text": "Three."
+ },
+ {
+  "id": "count-2",
+  "v": 15.05,
+  "duration": 0.383,
+  "lead": 0.004,
+  "role": "director",
+  "text": "Two."
+ },
+ {
+  "id": "count-1",
+  "v": 16.05,
+  "duration": 0.375,
+  "lead": 0.006,
+  "role": "director",
+  "text": "One."
+ },
+ {
+  "id": "count-0",
+  "v": 17.05,
+  "duration": 0.52,
+  "lead": 0.007,
+  "role": "director",
+  "text": "Zero."
+ },
+ {
+  "id": "liftoff",
+  "v": 18.15,
+  "duration": 1.488,
+  "lead": 0.075,
+  "role": "director",
+  "text": "Ignition, and liftoff."
+ },
+ {
+  "id": "tower-clear",
+  "v": 27.8,
+  "duration": 1.06,
+  "lead": 0.075,
+  "role": "guidance",
+  "text": "Tower cleared."
+ },
+ {
+  "id": "pitch",
+  "v": 33.5,
+  "duration": 1.795,
+  "lead": 0.094,
+  "role": "guidance",
+  "text": "Vehicle pitching downrange."
+ },
+ {
+  "id": "telemetry",
+  "v": 45,
+  "duration": 1.97,
+  "lead": 0.075,
+  "role": "propulsion",
+  "text": "Power and telemetry nominal."
+ },
+ {
+  "id": "throttle-down",
+  "v": 58,
+  "duration": 1.658,
+  "lead": 0.075,
+  "role": "propulsion",
+  "text": "Engines throttling down."
+ },
+ {
+  "id": "max-q",
+  "v": 69.05,
+  "duration": 0.976,
+  "lead": 0.076,
+  "role": "guidance",
+  "text": "Max Q."
+ },
+ {
+  "id": "throttle-up",
+  "v": 80,
+  "duration": 1.402,
+  "lead": 0.12,
+  "role": "propulsion",
+  "text": "Throttling back up."
+ },
+ {
+  "id": "booster-nominal",
+  "v": 112,
+  "duration": 2.122,
+  "lead": 0.075,
+  "role": "propulsion",
+  "text": "Booster chamber pressures nominal."
+ },
+ {
+  "id": "meco",
+  "v": 157.5,
+  "duration": 1.641,
+  "lead": 0.099,
+  "role": "propulsion",
+  "text": "Most engines cutoff."
+ },
+ {
+  "id": "hot-stage",
+  "v": 162,
+  "duration": 1.593,
+  "lead": 0.095,
+  "role": "director",
+  "text": "Hot stage separation."
+ },
+ {
+  "id": "boostback-start",
+  "v": 165,
+  "duration": 1.363,
+  "lead": 0.086,
+  "role": "guidance",
+  "text": "Boostback startup."
+ },
+ {
+  "id": "ship-engines",
+  "v": 172,
+  "duration": 1.67,
+  "lead": 0.093,
+  "role": "propulsion",
+  "text": "Ship engines nominal."
+ },
+ {
+  "id": "boostback-stop",
+  "v": 199.2,
+  "duration": 1.39,
+  "lead": 0.089,
+  "role": "guidance",
+  "text": "Boostback shutdown."
+ },
+ {
+  "id": "booster-coast",
+  "v": 228,
+  "duration": 2.485,
+  "lead": 0.102,
+  "role": "guidance",
+  "text": "Booster is coasting, inbound to the tower."
+ },
+ {
+  "id": "ship-ascent",
+  "v": 290,
+  "duration": 2.179,
+  "lead": 0.102,
+  "role": "propulsion",
+  "text": "Ship still looking good on all six."
+ },
+ {
+  "id": "tower-go",
+  "v": 376,
+  "duration": 1.46,
+  "lead": 0.075,
+  "role": "director",
+  "text": "Tower is go for catch."
+ },
+ {
+  "id": "landing-burn",
+  "v": 383.5,
+  "duration": 1.589,
+  "lead": 0.079,
+  "role": "propulsion",
+  "text": "Landing burn startup."
+ },
+ {
+  "id": "booster-caught",
+  "v": 407.2,
+  "duration": 1.065,
+  "lead": 0.079,
+  "role": "director",
+  "text": "Booster caught!"
+ },
+ {
+  "id": "ship-trajectory",
+  "v": 462,
+  "duration": 1.978,
+  "lead": 0.097,
+  "role": "guidance",
+  "text": "Ship on a nominal trajectory."
+ },
+ {
+  "id": "ship-transonic",
+  "v": 512,
+  "duration": 1.455,
+  "lead": 0.089,
+  "role": "guidance",
+  "text": "Ship is transonic."
+ },
+ {
+  "id": "ship-burn",
+  "v": 553,
+  "duration": 1.16,
+  "lead": 0.079,
+  "role": "propulsion",
+  "text": "Landing burn."
+ },
+ {
+  "id": "ship-flip",
+  "v": 555.2,
+  "duration": 1.104,
+  "lead": 0.109,
+  "role": "guidance",
+  "text": "Flip maneuver."
+ },
+ {
+  "id": "ship-caught",
+  "v": 572.2,
+  "duration": 0.932,
+  "lead": 0.088,
+  "role": "director",
+  "text": "Ship caught!"
+ }
+]

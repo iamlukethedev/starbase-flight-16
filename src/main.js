@@ -3,6 +3,10 @@ import { Soundscape } from './sound'
 const engineAudio = new Soundscape()
 import { init } from './world'
 import { Pilot, clamp, sample } from './mission'
+import { Broadcast } from './broadcast'
+import { BroadcastSound } from './broadcast-sound'
+import { Overlay, overlayState } from './overlay'
+const castAudio = new BroadcastSound()
 const $ = (id) => document.getElementById(id),
   qa = (q) => document.querySelectorAll(q)
 const icon = (d) => '<svg viewBox="0 0 24 24"><path d="' + d + '"/></svg>'
@@ -11,7 +15,8 @@ const muteIcon = () =>
 let blur = true,
   sound = false,
   manual = false,
-  start = -8,
+  start = 'live',
+  heard = false,
   game = new Pilot(),
   view,
   menu = true,
@@ -58,10 +63,42 @@ function load() {
   }
 }
 const world = load()
+const frame = $('frame')
+const overlay = new Overlay(frame)
+const live = () => !menu && game instanceof Broadcast
+// The picture stays clean: controls and pointer appear only while the mouse is moving.
+let awake = 0
+const wake = () => (awake = performance.now() + 2600)
+for (const e of ['pointermove', 'pointerdown', 'focusin']) addEventListener(e, wake)
+function programme(s) {
+  overlay.update({ ...overlayState(s.v), visible: true })
+}
+const microphone = {
+  pad: 'pad',
+  ground: 'pad',
+  aft: 'onboard',
+  fins: 'onboard',
+  shipaft: 'onboard',
+  track: 'tracking',
+  flip: 'tracking',
+}
+function hear(s, playing) {
+  if (live())
+    castAudio.update({ v: game.v, playing, enabled: sound, rate, shot: microphone[s.cast.id] ?? 'drone' })
+  else castAudio.update({ v: 0, playing: false, enabled: false })
+  engineAudio.update(s, sound && !live(), !playing, game.trim || 0)
+}
 function go(t) {
   menu = t === undefined
   resetView()
-  game = new Pilot(menu ? -8 : t, manual)
+  game =
+    t === 'live'
+      ? new Broadcast(0)
+      : t?.v !== undefined
+        ? new Broadcast(t.v)
+        : new Pilot(menu ? -8 : t, manual)
+  document.body.classList.toggle('live', live())
+  frame.hidden = !live()
   document.querySelector('main').hidden = !menu
   document.body.classList.toggle('playing', !menu)
   $('hud').hidden = menu
@@ -69,13 +106,19 @@ function go(t) {
   $('rate').textContent = '1×'
   dialog.close()
   clear()
+  if (live() && !heard) {
+    // The programme is made to be heard, so it opens with sound until someone mutes it.
+    heard = true
+    if (!sound) $('audio').click()
+  }
 }
 qa('[data-start]').forEach(
   (b) =>
     (b.onclick = () => {
       qa('[data-start]').forEach((el) => el.classList.toggle('chosen', b === el))
-      start = Number(b.dataset.start)
-      $('launch').firstChild.textContent = start < 0 ? 'Launch mission' : 'Start approach'
+      start = b.dataset.start === 'live' ? 'live' : Number(b.dataset.start)
+      $('launch').querySelector('span').textContent =
+        start === 'live' || start < 0 ? 'Launch mission' : 'Start approach'
     }),
 )
 $('launch').onclick = () => go(start)
@@ -86,8 +129,12 @@ $('rate').onclick = () => {
 }
 $('audio').onclick = () => {
   sound = !sound
-  if (sound) engineAudio.start()
-  engineAudio.update(game.telemetry(), sound, dialog.open, 0)
+  heard = true
+  if (sound) {
+    engineAudio.start()
+    castAudio.start()
+  }
+  hear(game.telemetry(), !dialog.open)
   $('audio').innerHTML = muteIcon()
 }
 $('full').onclick = async () => {
@@ -148,14 +195,40 @@ const help = () =>
   )
 $('config').onclick = settings
 $('help').onclick = help
-const pause = () =>
-  panel('Paused', '', [
+const chapters = [
+  [0, 'Launch'],
+  [43.3, 'Ascent, onboard'],
+  [160, 'Hot staging'],
+  [222.7, 'Coast'],
+  [367.9, 'Booster landing burn'],
+  [395.6, 'Booster catch'],
+  [458.5, 'Ship entry'],
+  [538.8, 'Ship flip'],
+  [561.8, 'Ship catch'],
+  [589.6, 'Recovered'],
+]
+const pause = () => {
+  const list = live()
+    ? '<label>Jump to<select id="chapter">' +
+      chapters.map(([, name]) => '<option>' + name + '</option>').join('') +
+      '</select></label>'
+    : ''
+  panel('Paused', list, [
     ['Resume', close],
     ['Controls', help],
     ['Settings', settings],
     ['Restart', () => go(start)],
     ['Mission menu', () => go()],
   ])
+  if (!list) return
+  $('chapter').selectedIndex = chapters.findLastIndex(([v]) => game.v >= v)
+  $('chapter').onchange = (e) => {
+    const caught = game.catches
+    const v = chapters[e.target.selectedIndex][0]
+    go({ v })
+    game.catches = caught.filter((c) => (c.ship ? 568 : 404.5) < v)
+  }
+}
 $('pause').onclick = pause
 function clear() {
   keys = {}
@@ -249,6 +322,15 @@ qa('[data-burn]').forEach((b) => {
 })
 function result() {
   let c = game.catches.at(-1)
+  if (!c)
+    return panel(
+      'Mission complete',
+      '<p>Both vehicles are home. Fly through the two catches to earn a recovery score.</p>',
+      [
+        ['Fly again', () => go(start)],
+        ['Mission menu', () => go()],
+      ],
+    )
   const rows = game.catches
     .map(
       (v) =>
@@ -353,7 +435,8 @@ let last = performance.now()
 function loop(now) {
   let dt = clamp((now - last) / 1000, 0, 0.1)
   last = now
-  if (running && dialog.open) engineAudio.update(game.telemetry(), sound, true, 0)
+  if (running && dialog.open) hear(game.telemetry(), false)
+  document.body.classList.toggle('idle', live() && !dialog.open && now > awake)
   if (running && !dialog.open) {
     clock += dt
     if (!menu) {
@@ -364,8 +447,9 @@ function loop(now) {
       for (let t = dt * rate; t > 0; t -= 1 / 90) game.step(Math.min(t, 1 / 90), input)
     }
     let s = world.draw(game, menu, view, clock)
-    engineAudio.update(s, sound, false, game.trim)
-    if (!menu) hud(s)
+    hear(s, true)
+    if (live()) programme(s)
+    else if (!menu) hud(s)
     if (game.failed || game.done) result()
   }
   requestAnimationFrame(loop)
@@ -376,6 +460,12 @@ if (import.meta.env.DEV)
     world,
     get game() {
       return game
+    },
+    cast(v) {
+      heard = true
+      go({ v })
+      running = false
+      this.render()
     },
     seek(t) {
       go(-8)
@@ -390,7 +480,8 @@ if (import.meta.env.DEV)
     },
     render() {
       let s = world.draw(game, menu, view, clock)
-      if (!menu) hud(s)
+      if (live()) programme(s)
+      else if (!menu) hud(s)
     },
     menu() {
       go()

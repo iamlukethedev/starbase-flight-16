@@ -1,5 +1,8 @@
 import * as T from 'three'
 import { smooth } from './mission'
+import { armsAt } from './pad2'
+import { dressArm } from './closeups'
+import { finaleTower } from './finale'
 const pi = Math.PI,
   tau = 2 * pi,
   up = new T.Vector3(0, 1, 0)
@@ -29,7 +32,7 @@ export function cyl(p, m, x, y, z, r, h, top = r, n = 48) {
   o.scale.set(r, h, r)
   return o
 }
-function bar(p, m, x, y, z, X, Y, Z, w, d = w, round = false) {
+export function bar(p, m, x, y, z, X, Y, Z, w, d = w, round = false) {
   const v = new T.Vector3(X - x, Y - y, Z - z)
   const o = mesh(p, round ? rod : cube, m, (X + x) / 2, (Y + y) / 2, (Z + z) / 2)
   o.scale.set(w, v.length(), d)
@@ -122,26 +125,70 @@ export function vehicle(root, m, ship = false) {
     p = ship ? group(root_) : root_,
     h = ship ? 54 : 71,
     wear = { value: 0 },
+    chill = { value: 0 },
+    painted = { value: 0 },
     flaps = []
   const enginesAt = engines(p, m, ship)
   if (!ship) {
-    cyl(p, m.steel, 0, 34.75, 0, 4.5, 66.5, 4.5, 96)
+    // Tanks full of cold propellant wear a coat of frost, ribbed by the stringers underneath.
+    const skin = m.steel.clone()
+    skin.customProgramCacheKey = () => 'frosted'
+    skin.onBeforeCompile = (s) => {
+      m.steel.onBeforeCompile(s)
+      s.uniforms.rime = wear
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvHull=(modelMatrix*vec4(position,1.)).xyz-(modelMatrix*vec4(0.,-.5,0.,1.)).xyz;',
+        )
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHull;uniform float rime;')
+        .replace(
+          '#include <color_fragment>',
+          `float rib=.5+.5*sin(vHull.y*3.45);
+    float ang=atan(vHull.x,vHull.z);
+    float coat=rime*smoothstep(0.,1.6,vHull.y)*(1.-smoothstep(63.,64.4,vHull.y));
+    coat*=1.-.55*smoothstep(.55,.0,abs(vHull.y-41.8));
+    float run=.5+.5*sin(ang*31.+sin(vHull.y*.7)*1.4)*sin(ang*13.+vHull.y*.11);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.52,.60,.73)*(.88+.08*rib+.08*run),coat);`,
+        )
+        .replace(
+          '#include <metalnessmap_fragment>',
+          '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-coat;roughnessFactor=mix(roughnessFactor,.86,coat);',
+        )
+    }
+    cyl(p, skin, 0, 34.75, 0, 4.5, 66.5, 4.5, 96)
     cyl(p, m.al, 0, 1.84, 0, 4.54, 1.04, 4.54, 96)
+    const cap = (p.cap = group(root_))
     for (let i = 0; i < 36; i++) {
       const a = (i * tau) / 36
-      box(p, m.iron, 4.13 * Math.sin(a), 69.48, 4.13 * Math.cos(a), 0.28, 2.98, 0.48, i % 2 ? 0.41 : -0.41, a)
+      box(
+        cap,
+        m.iron,
+        4.13 * Math.sin(a),
+        69.48,
+        4.13 * Math.cos(a),
+        0.28,
+        2.98,
+        0.48,
+        i % 2 ? 0.41 : -0.41,
+        a,
+      )
     }
-    cyl(p, m.dark, 0, 68, 0, 4.52, 0.48)
+    cyl(cap, m.dark, 0, 68, 0, 4.52, 0.48)
     const cover = new T.CylinderGeometry(4.51, 4.51, 0.38, 72, 1, true)
-    mesh(p, cover, m.al, 0, 67.64, 0)
-    mesh(p, new T.CylinderGeometry(4.5, 4.5, 0.4, 72, 1, true), m.steel, 0, 70.8, 0)
-    cyl(p, m.iron, 0, 68.26, 0, 4.36, 0.12)
-    cyl(p, m.dark, 0, 68.36, 0, 3.74, 0.21, 2.73)
-    cyl(p, m.al, 0, 68.49, 0, 2.68, 0.13, 1.96)
-    for (let i = 0; i < 18; i++) box(p, m.iron, 0, 68.64, 0, 8, 0.08, 0.053, 0, (i * pi) / 18)
+    mesh(cap, cover, m.al, 0, 67.64, 0)
+    mesh(cap, new T.CylinderGeometry(4.5, 4.5, 0.4, 72, 1, true), m.steel, 0, 70.8, 0)
+    cyl(cap, m.iron, 0, 68.26, 0, 4.36, 0.12)
+    cyl(cap, m.dark, 0, 68.36, 0, 3.74, 0.21, 2.73)
+    cyl(cap, m.al, 0, 68.49, 0, 2.68, 0.13, 1.96)
+    for (let i = 0; i < 18; i++) box(cap, m.iron, 0, 68.64, 0, 8, 0.08, 0.053, 0, (i * pi) / 18)
+    p.fins = []
     for (let i = 0; i < 3; i++) {
       const a = (i * tau) / 3 + 0.25
       const f = group(p)
+      p.fins.push(f)
       f.rotation.y = a
       box(f, m.dark, 0, 66.45, 5.1, 1.75, 1.2, 1.52)
       for (let j = -7; j <= 7; j++) box(f, m.iron, j * 0.33, 66.45, 7.22, 0.065, 1.05, 3.45)
@@ -164,11 +211,11 @@ export function vehicle(root, m, ship = false) {
     }
   } else {
     let profile = []
-    for (let i = 0; i <= 36; i += 2) profile.push(new T.Vector2(4.5, Math.max(1.45, i)))
+    for (let i = 0; i <= 40; i += 2) profile.push(new T.Vector2(4.5, Math.max(1.45, i)))
     for (let i = 1; i <= 40; i++) {
       // Dense samples toward the tip keep the cap round.
       const f = Math.sin((i / 40) * pi * 0.5)
-      profile.push(new T.Vector2(4.5 * Math.pow(Math.max(0, 1 - f * f), 0.6), 36 + 18 * f))
+      profile.push(new T.Vector2(4.5 * Math.pow(Math.max(0, 1 - f * f), 0.6), 40.5 + 13.5 * f))
     }
     const flown = `
     vec3 hullAt=vHull;
@@ -189,20 +236,29 @@ export function vehicle(root, m, ship = false) {
      line*=smoothstep(ends-.10,ends+.16,girth);
       scar+=line*(smoothstep(54.-30.*b,54.,up)*.55+.35*smoothstep(11.,0.,abs(up-22.-26.*a))*b);
      }
+     if(chill<-1.5){
+      // Long lens after entry: the body is even, and short strokes radiate from the nose.
+      float lane=around*34.+.12*sin(up*1.3+around*5.),row=(up-34.)*.42+3.7*fract(sin(floor(lane)*17.3)*437.5);
+      float pick=fract(sin(floor(lane)*12.98+floor(row)*78.2)*4375.5);
+      float dash=smoothstep(.5,.12,abs(fract(lane)-.5))*smoothstep(0.,.25,fract(row))*smoothstep(1.,.45,fract(row));
+      scar=dash*step(.52,pick)*(.4+.9*pick)*smoothstep(37.,45.,up+3.*pick);
+     }
      scar=min(scar,1.);
      // The cap itself is scoured in patches of roughly tile size.
      vec3 cap=hullAt*vec3(1.3,.8,1.3);
      float mottled=.5+.25*sin(cap.x+1.7*sin(cap.y*1.3+cap.z))+.25*sin(cap.z*1.6+1.9*sin(cap.x*.9-cap.y));
-     scar=max(scar,(.22+.34*mottled)*smoothstep(44.,53.,up+2.5*mottled));
+     scar=max(scar,(chill<-1.5?.12:1.)*(.22+.34*mottled)*smoothstep(44.,53.,up+2.5*mottled));
     }`
     const age = (shader) => {
       shader.uniforms.wear = wear
+      shader.uniforms.chill = chill
+      shader.uniforms.painted = painted
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull=position;')
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 vHull;uniform float wear;',
+        '#include <common>\nvarying vec3 vHull;uniform float wear,chill,painted;',
       )
     }
     const skin = m.steel.clone()
@@ -215,8 +271,19 @@ export function vehicle(root, m, ship = false) {
         flown +
           `
     float band=.5+.5*sin(vHull.y*.9+2.*sin(vHull.y*.31));
+    diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.62,.63,.64),vec3(.022,.024,.027),smoothstep(45.2,45.6,vHull.y-.4*abs(vHull.x)/4.5)),painted);
     diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.62,.55,.47),vec3(.52,.53,.60),band)*(1.-.35*scar),wear);
+    // Loaded tanks frost over below the payload bay; long feed lines stay bare.
+    float soot=chill>-1.5?clamp(-chill,0.,1.):0.;
+    float ice=max(chill,0.)*(1.-smoothstep(30.6,31.2,vHull.y+.3*sin(atan(vHull.x,vHull.z)*23.)));
+    float lines=smoothstep(.05,.02,abs(abs(atan(vHull.x,-vHull.z))-.30))*step(5.,vHull.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.58,.72)*(1.-.45*lines)*(.92+.08*sin(vHull.y*3.4)),ice);
+    diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.060,.060,.057),vec3(.150,.140,.125),.35*band+.5*scar),soot*.88);
     `,
+      )
+      s.fragmentShader = s.fragmentShader.replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor*=1.-ice;roughnessFactor=mix(roughnessFactor,.86,ice);metalnessFactor*=1.-.72*soot;roughnessFactor=mix(roughnessFactor,.66,soot);',
       )
     }
     mesh(p, new T.LatheGeometry(profile, 72, -pi * 0.5, pi), skin)
@@ -245,6 +312,7 @@ export function vehicle(root, m, ship = false) {
     diffuseColor.rgb*=mix(1.28,.67+id*.81+line*.99,strength);
     float patchy=fract(sin(floor(vHull.y/3.64)*91.7+floor(atan(vHull.x,vHull.z)*3.)*17.3)*4375.5);
     diffuseColor.rgb*=1.+wear*(1.1+1.5*patchy);
+    if(chill<-1.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.20,.215),.72);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.40,.37),scar*wear*.72);
     `,
       )
@@ -253,9 +321,9 @@ export function vehicle(root, m, ship = false) {
     for (let s of [-1, 1])
       for (let fore of [false, true]) {
         const shape = new T.Shape(),
-          a = fore ? 39 : 1,
-          w = fore ? 2.25 : 4.1,
-          len = fore ? 10 : 15
+          a = fore ? 42.6 : 1,
+          w = fore ? 2.9 : 3.5,
+          len = fore ? 7.6 : 15
         shape.moveTo(3.05, a)
         shape.lineTo(4.5 + w, a + 0.6)
         shape.lineTo(4.5 + w, a + len * 0.5)
@@ -271,7 +339,7 @@ export function vehicle(root, m, ship = false) {
             bevelThickness: 0.16,
             bevelSegments: 3,
           }),
-          m.dark,
+          (p.flapSkin ??= m.dark.clone()),
           -3.56 * s,
           0,
           0,
@@ -325,22 +393,46 @@ export function vehicle(root, m, ship = false) {
   }
   const ring = new T.CylinderGeometry(4.515, 4.515, 0.028, 96, 1, true)
   for (let y = 3; y < (ship ? 36 : 68); y += 1.82) mesh(p, ring, m.al, 0, y, 0)
+  const pins = group(root_ === p ? root_ : p)
   for (let s of [-1, 1]) {
     // Catch pins. On the ship they sit on the flap axis, which turns to meet the arms.
     if (ship) {
-      box(p, m.iron, 5.02 * s, 40, 0, 2.24, 0.58, 1.28)
-      box(p, m.bright, 5.77 * s, 40, 0, 0.52, 0.61, 1.31)
+      box(pins, m.iron, 5.02 * s, 40, 0, 2.24, 0.58, 1.28)
+      box(pins, m.bright, 5.77 * s, 40, 0, 0.52, 0.61, 1.31)
     } else {
-      box(p, m.iron, 0, 66, 5.02 * s, 1.28, 0.58, 2.24)
-      box(p, m.bright, 0, 66, 5.77 * s, 1.31, 0.61, 0.52)
+      box(pins, m.iron, 0, 66, 5.02 * s, 1.28, 0.58, 2.24)
+      box(pins, m.bright, 0, 66, 5.77 * s, 1.31, 0.61, 0.52)
     }
   }
   rigging(p, m, ship)
   batch(p)
-  return { p: root_, hull: p, h, enginesAt, flaps, wear }
+  if (p.cap) batch(p.cap)
+  return {
+    p: root_,
+    hull: p,
+    h,
+    enginesAt,
+    flaps,
+    wear,
+    chill,
+    painted,
+    flapSkin: p.flapSkin,
+    cap: p.cap,
+    pins,
+    fins: p.fins,
+  }
 }
-export function tower(root, m) {
-  const p = group(root, 29, 0, -3)
+// Deck height of the arms at the ship catch in the programme.
+export const LIFT = 12
+const CATCH = 122.74 + LIFT
+export function tower(root, m, cast = false) {
+  const base = group(root, 29, 0, cast ? 0 : -3)
+  const p = cast ? group(base) : base
+  if (cast) {
+    // The programme's tower stands corner-on to the mount, with shorter arms.
+    p.rotation.y = pi / 4
+    p.scale.set(0.86, 0.955, 0.86)
+  }
   const r = 7
   for (let s of [-1, 1]) {
     for (let q of [-1, 1]) {
@@ -372,7 +464,7 @@ export function tower(root, m) {
   }
   detailTower(p, m)
   batch(p)
-  const qd = group(p, -8, 88, 6)
+  const qd = group(base, -8, 88, 6)
   for (let z of [-1.72, 1.72]) {
     box(qd, m.iron, -10, 1, z, 20, 0.8, 0.64)
     for (let i = 0; i < 5; i++) bar(qd, m.iron, -i * 4, -5 + i, z, -i * 4 - 4, 1, z, 0.7)
@@ -380,8 +472,8 @@ export function tower(root, m) {
   }
   box(qd, m.dark, -10, 1, 0, 20, 0.5, 4)
   batch(qd)
-  const carriage = group(p, -9, 0, 3)
-  box(carriage, m.iron, 0, -6, -3, 3.6, 13, 16)
+  const carriage = group(base, -9, 0, cast ? 0 : 3)
+  const beam = box(carriage, m.iron, 0, -6, cast ? 0 : -3, 3.6, 13, 16)
   const arms = []
   for (let s of [-1, 1]) {
     const arm = group(carriage, 0, 0, s * 5.85)
@@ -404,6 +496,34 @@ export function tower(root, m) {
     for (let i = 0; i < 15; i++) box(arm, m.al, -2 - i * 2, -0.65, s * 1.24, 1.5, 0.19, 0.32)
     bar(arm, m.paint, -4, -8, 0, -22, -1.2, 0, 0.32, 0.32, true)
     batch(arm)
+    if (cast) {
+      dressArm(arm, m, s)
+      arm.scale.x = 0.68
+    }
+  }
+  if (cast) {
+    const end = finaleTower(base, m)
+    return {
+      body: p,
+      set(s) {
+        const perch = s.cast.id === 'nose',
+          last = s.cast.id !== 'ring' && s.cast.id !== 'drone'
+        end.group.visible = last && !perch
+        end.skin.visible = s.v > 458.5 || s.v < 60
+        end.arms.position.y = s.ship ? CATCH + 3.2 : s.v < 60 ? 131 : 132.4
+        beam.visible = !perch && !last
+        for (const arm of arms) arm.visible = !perch && !last
+        const open = armsAt(s.v),
+          caught = s.v > 406.6 && s.v < 458.5 ? 0.25 : 0
+        carriage.position.y = (s.v < 60 ? 131 : s.ship ? 122.74 : 132.74) - caught
+        qd.rotation.y = s.cast.kind === 'perch' ? 2.5 : -1.54
+        arms[0].rotation.y = -open * 0.7
+        arms[1].rotation.y = open * 0.7
+        end.arms.children.forEach(
+          (a, i) => i < 2 && (a.rotation.y = (i ? 1 : -1) * open * (s.v < 60 ? 0.95 : 0.7)),
+        )
+      },
+    }
   }
   return (s, miss) => {
     const opening =

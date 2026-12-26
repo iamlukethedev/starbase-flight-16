@@ -1,3 +1,4 @@
+import { smooth } from './mission'
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 const vs = 'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}'
@@ -55,6 +56,7 @@ const temporal = `
   vec2 vel=v-old;
   float speed=length(vel/stepUV);
   vec3 c=texture2D(source,v).rgb;
+  if(!(c.r+c.g+c.b<60000.))c=vec3(0.);
   vec4 fog=vec4(0.);
   if(hasSmoke) {
    vec2 size=vec2(textureSize(smoke,0));
@@ -73,6 +75,7 @@ const temporal = `
    fog/=max(.00001,weight);
    c=c*(1.-fog.a)+fog.rgb;
   }
+  if(!(c.r+c.g+c.b<60000.))c=vec3(0.);
   vec3 mn=c,mx=c;
   float d=distanceAt(v),ao=0.;
   for(int i=0;i<8;i++){
@@ -84,6 +87,7 @@ const temporal = `
   }
   c*=1.-ao*.050;
   vec3 before=max(vec3(0.),sharp(old));
+  if(!(before.r+before.g+before.b<60000.))before=c;
   float mixIn=history*mix(1.,.62,smoothstep(1.,14.,speed));
   vec3 pad=(mx-mn)*.14+.008;
   if(any(greaterThan(abs(old-.5),vec2(.5))))mixIn=0.;
@@ -97,20 +101,29 @@ const temporal = `
   gl_FragColor=vec4(c,1.);
  }`
 const grade = `
- varying vec2 v;uniform sampler2D source,b1,b2,b3;
+ varying vec2 v;uniform sampler2D source,b1,b2,b3;uniform vec4 look,mist;uniform vec3 tint;uniform float drift,soft;
+ float cell(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(12.9,78.2)),dot(i+vec2(1.,0.),vec2(12.9,78.2)),dot(i+vec2(0.,1.),vec2(12.9,78.2)),dot(i+vec2(1.),vec2(12.9,78.2))))*4375.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
  float rnd(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
  void main(){
   vec3 col=texture2D(source,v).rgb;
   vec2 px=1./vec2(textureSize(source,0));
   vec3 avg=(texture2D(source,v+px).rgb+texture2D(source,v-px).rgb+texture2D(source,v+vec2(px.x,-px.y)).rgb+texture2D(source,v+vec2(-px.x,px.y)).rgb)*.25;
-  col=max(vec3(0.),col+clamp((col-avg)*.35,-.034,.055));
+  col=max(vec3(0.),col+mix(clamp((col-avg)*.35,-.034,.055),(avg-col)*.72,min(soft,1.)));
   vec3 glow=texture2D(b1,v).rgb*.25+texture2D(b2,v).rgb*.4+texture2D(b3,v).rgb*.35;
   col+=max(vec3(0.),glow-.29)*.149;
-  col*=1.0-.42*dot(v-.5,v-.5);
-  col*=1.12;
+  if(mist.a>.002){
+   // Steam drifting across the lens itself.
+   vec2 q=vec2(v.x*1.78,v.y)*2.2+vec2(drift*.22,-drift*.16);
+   float n=cell(q)*.5+cell(q*2.1+3.)*.28+cell(q*4.3+7.)*.14+cell(q*8.9)*.08;
+   float hold=mist.a*mix(1.,mix(1.35,.35,smoothstep(.0,.70,v.x)),clamp(soft-1.,0.,1.));
+   float k=clamp(hold*1.7-(1.-n)*1.15*(1.-min(hold,1.)),0.,1.);k=k*k*(3.-2.*k);
+   col=mix(col,mist.rgb*(.72+.5*n)*(.8+.35*v.y+.18*v.x),min(k,.97));
+  }
+  col*=1.0-look.w*dot(v-.5,v-.5);
+  col*=1.12*look.x*tint;
   col=clamp((col*(2.51*col+.03))/(col*(2.43*col+.59)+.14),0.,1.);
-  col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,1.03);
-  col=pow(max(col,vec3(0.)),vec3(.47));
+  col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,look.z);
+  col=pow(max(col,vec3(0.)),vec3(look.y));
   col+=vec3(.003,.012,.023)*(1.-col);
   gl_FragColor=vec4(col+(rnd(gl_FragCoord.xy)-.5)/210.,1.);
  }`
@@ -180,6 +193,11 @@ export function pipeline(renderer, vol) {
     b1: val(bloom[0].texture),
     b2: val(bloom[1].texture),
     b3: val(bloom[2].texture),
+    look: val(new T.Vector4(1, 0.47, 1.03, 0.42)),
+    tint: val(new T.Vector3(1, 1, 1)),
+    mist: val(new T.Vector4()),
+    drift: val(0),
+    soft: val(0),
   })
   let lastKm = 0,
     lastDay = 0
@@ -245,6 +263,19 @@ export function pipeline(renderer, vol) {
       down.render(renderer)
       from = to
     }
+    const grade = s.cast?.look
+    if (grade) output.material.uniforms.look.value.fromArray(grade)
+    else output.material.uniforms.look.value.set(1, 0.47, 1.03, 0.42)
+    if (grade && s.cast.tint) output.material.uniforms.tint.value.fromArray(s.cast.tint)
+    else output.material.uniforms.tint.value.set(1, 1, 1)
+    // The programme reached its viewers softened by long lenses and video compression.
+    output.material.uniforms.soft.value = s.cast
+      ? 1 + (s.cast.id === 'ring' ? smooth(442.5, 438.5, s.v) : 0)
+      : 0
+    const fog = grade && s.cast.mistAt?.(s.v)
+    if (fog) output.material.uniforms.mist.value.fromArray(fog)
+    else output.material.uniforms.mist.value.set(0, 0, 0, 0)
+    output.material.uniforms.drift.value = s.cast ? s.v : 0
     src.value = prev.texture
     renderer.setRenderTarget(null)
     output.render(renderer)

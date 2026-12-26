@@ -10,6 +10,12 @@ Pad 2 photographs by Josh Dinner, Space.com
 https://www.space.com/space-exploration/launches-spacecraft/spacex-stacks-starship-megarocket-ahead-of-flight-16-double-catch-mission-photos
 No broadcast or press images are included.
 
+Launch broadcast mode was timed and framed by studying public coverage of the flight. All of its
+imagery, graphics, sound effects and synthetic radio voices were made for this project.
+
+Radio voices are synthetic, generated with Kokoro-82M by hexgrad, Apache License 2.0
+https://huggingface.co/hexgrad/Kokoro-82M
+
 Texture credits
 Contains modified Copernicus Sentinel data 2026. Natural-color Sentinel-2B L2A imagery
 S2B_14RPP_20261221_0_L2A and S2B_14RPQ_20261221_0_L2A. Mosaicked, clipped and graded.

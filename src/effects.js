@@ -2,6 +2,7 @@ import * as T from 'three'
 import { box, group, batch } from './models'
 import { medium, over } from './steam'
 import { clamp, smooth, lerp } from './mission'
+import { vapour } from './launchcloud'
 
 // Raymarched volumes in vehicle space. The box is drawn from its back faces so
 // the camera can sit inside the exhaust without clipping it.
@@ -20,7 +21,7 @@ const segment = `
   return begin<end;
  }`
 const exhaust = `
- uniform float calm,count,high,len,power,frost,merged,tall,lick;
+ uniform float calm,count,high,len,power,frost,merged,tall,lick,pale,rag,chill;
  uniform vec3 jets[3];
  vec4 flame(vec3 p){
   float s=-p.y;
@@ -31,7 +32,7 @@ const exhaust = `
   // Two noise scales advect down the plume; the slower one bends the column.
   float run=clock*2.7;
   vec3 warp=vec3(texture(field,vec3(p.x*.021+.3,p.y*.013+run*.42,.2)).r,0.,texture(field,vec3(p.z*.021+.7,p.y*.013+run*.40,.6)).r)-vec3(.5,0.,.5);
-  p.xz+=warp.xz*min(11.,s*.115)*thin;
+  p.xz+=warp.xz*min(11.,s*.115)*thin*mix(1.,.22,chill);
   float n=texture(field,vec3(p.x*.062,p.y*.021+run,p.z*.062)).r;
   float g=texture(field,vec3(p.x*.17,p.y*.047+run*2.1,p.z*.17+.4)).g;
   float rough=(n-.5)*1.15+(g-.5)*.55;
@@ -48,6 +49,7 @@ const exhaust = `
     float shock=pow(cell,3.)*exp(-s*.085)*smoothstep(.75,.0,r)*thin;
     float core=exp(-r*r*7.)*exp(-s*.055);
     vec3 cool=mix(vec3(.50,.45,1.30),vec3(1.05,.40,.52),smoothstep(12.,44.,s)*(.62+.5*n));
+    cool=mix(cool,vec3(.44,.62,.98),chill);
     vec3 e=cool*body*(.30+.55*smoothstep(.32,.8,n));
     e+=vec3(1.25,1.12,1.75)*(core*.8+shock*1.5);
     e+=vec3(2.6,1.35,.7)*exp(-s*1.5)*smoothstep(1.1,.3,r);
@@ -57,14 +59,15 @@ const exhaust = `
    glow*=.40;
   }else{
    float R=mix(merged+.030*s+.0005*s*s,merged+.46*s,high);
-   float r=length(p.xz)/R;
-   float edge=r+rough*(.12+.75*smoothstep(6.,75.,s))*thin;
+   float r=length(p.xz)/(R*mix(1.,.66,rag));
+   float edge=r+rough*mix(.12+.75*smoothstep(6.,75.,s),.35+1.5*smoothstep(3.,40.,s),rag)*thin;
    float body=smoothstep(1.,.45,edge);
-   float core=smoothstep(.95,.1,r)*exp(-s*.052);
+   float core=smoothstep(.95,.1,r+rag*rough*.5)*exp(-s*mix(.052,.026,rag))*mix(1.,.62,rag);
    float cell=.5+.5*cos(s*.62+r*2.);
    vec3 warm=mix(vec3(3.5,1.42,.36),vec3(1.25,.33,.20),smoothstep(4.,52.,s));
    // Individual engines still read as streaks close to the skirt.
    float rays=pow(.5+.5*cos(atan(p.x,p.z)*20.),2.)*smoothstep(.45,.95,r)*exp(-s*.11)*thin;
+   warm=mix(warm,mix(vec3(1.5,.80,.80),vec3(.95,.36,.26),smoothstep(10.,70.,s)),pale);
    warm=mix(warm,vec3(.46,.50,.98),high*.86);
    vec3 e=warm*body*(.24+.62*smoothstep(.25,.85,n))*(.55+.45*g);
    e+=vec3(3.9,2.75,1.6)*core*(.55+.60*cell)*(1.+.9*rays)*mix(1.,.45,high);
@@ -255,6 +258,7 @@ const vents = `
   }
   gl_FragColor=vec4(sum,1.-tr);
  }`
+import { curve, table } from './broadcast'
 const inverse = new T.Matrix4()
 function volume(vol, fragmentShader, extra, steps) {
   const u = {
@@ -296,6 +300,9 @@ ${attached.replace('at=position;', 'at=mix(low,top,position+.5);').replace('vec4
     },
   }
 }
+const burn = table(
+  '381 0|382.45 0|382.6 1.5|383 .8|383.6 .6|383.9 1.5|385 1.4|385.8 .6|386.5 .3|387.6 .22|387.7 1|396 1',
+)
 function engineFire(v, ship, vol, compact) {
   const val = (value) => ({ value })
   const jets = Array.from({ length: 3 }, (_, i) => {
@@ -315,6 +322,9 @@ function engineFire(v, ship, vol, compact) {
       merged: val(0),
       tall: val(66),
       lick: val(0),
+      pale: val(0),
+      chill: val(0),
+      rag: val(0),
       jets: val(jets),
     },
     compact ? 26 : 56,
@@ -362,10 +372,34 @@ function engineFire(v, ship, vol, compact) {
     disc.count = n
     u.count.value = n
     u.high.value = high
+    u.pale.value = s.cast ? 0.85 * smooth(22, 27, s.v) : 0
+    u.chill.value = s.cast?.id === 'catch' ? 1 : 0
+    u.rag.value = s.cast && s.v > 380 ? 1 : 0
     u.merged.value = merged ? (n > 20 ? 4.3 : n > 9 ? 2.75 : 3.4) : 0
     const flicker = 1 + 0.05 * Math.sin(clock * 47) + 0.03 * Math.sin(clock * 91)
-    u.power.value = n > 0 ? on * flicker * (1 + trim * 0.16) * (n > 3 && !merged ? 1.25 : 1) * level : 0
-    const len = lerp(n > 20 ? 118 : n > 9 ? 84 : n > 3 ? 68 : 58, 190, high) * (1 + trim * 0.14)
+    // The long lenses stop right down, so the plume all but vanishes against the sky.
+    const seen = !s.cast
+      ? 1
+      : s.cast.keys === 'stack'
+        ? 0.05
+        : s.v > 162 && s.v < 175
+          ? 0.3
+          : s.cast.keys === 'burnTele'
+            ? curve(burn, s.v)
+            : s.cast.id === 'catch'
+              ? smooth(405.6, 405, s.v)
+              : s.cast.id === 'ground'
+                ? smooth(569.5, 569, s.v)
+                : s.cast.id === 'drone'
+                  ? 1 - 0.55 * smooth(27, 31, s.v)
+                  : 1
+    u.power.value =
+      (s.cast?.id === 'aft' && s.v < 162 ? 0 : seen) *
+      (n > 0 ? on * flicker * (1 + trim * 0.16) * (n > 3 && !merged ? 1.25 : 1) * level : 0)
+    const len =
+      (s.cast?.id === 'ground' ? 27 : lerp(n > 20 ? 118 : n > 9 ? 84 : n > 3 ? 68 : 58, 190, high)) *
+      (1 + trim * 0.14) *
+      (s.cast?.id === 'drone' ? 1 + 0.8 * smooth(33, 41, s.v) : 1)
     u.len.value = len
     u.frost.value = frost
     // Before the ship climbs there is no slipstream to hold the vapour against the tank.
@@ -378,7 +412,15 @@ function engineFire(v, ship, vol, compact) {
       u.top.value.x = u.top.value.z = Math.max(9 + 5 * calm, n ? wide : 9)
     }
     light.color.setHex(merged ? 0xff9a55 : 0xffd9c8)
-    light.intensity = n > 0 ? (merged ? Math.min(15000, 430 * n) : 150 * n) * on * flicker * level : 0
+    light.intensity =
+      n > 0
+        ? (merged ? Math.min(15000, 430 * n) : 150 * n) *
+          on *
+          flicker *
+          level *
+          (s.cast && s.v > 43 ? (s.cast.id === 'aft' ? 0 : 0.12) : 1) *
+          (seen < 0.1 ? 0.12 : 1)
+        : 0
     if (fire.o.visible) fire.place(v.p, clock)
   }
 }
@@ -390,6 +432,9 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
   boil.u.low.value.set(-50, 2, -17)
   boil.u.top.value.set(-3.4, 96, 21)
   const still = group(scene)
+  const veil = volume(vol, vapour, { flow: val(0) }, compact ? 30 : 74)
+  veil.u.low.value.set(-24, -3, -9)
+  veil.u.top.value.set(9, 69, 40)
   const trail = volume(vol, contrail, { dense: val(0), bend: val(0), reachTo: val(900) }, compact ? 24 : 58)
   const entry = volume(vol, plasma, { heat: val(0), cool: val(0) }, compact ? 22 : 46)
   entry.u.low.value.set(-17, -14, -11)
@@ -408,14 +453,38 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
   return (s, clock, cam, trim) => {
     vol.uniforms.eye.value.copy(cam.position)
     const cold = smooth(5, 0.5, s.t)
-    boil.o.visible = !s.ship && cold > 0.004
+    const pour = s.cast ? smooth(20, 17.6, s.v) : 0
+    veil.o.visible = pour > 0.004
+    veil.u.flow.value = pour
+    if (veil.o.visible) veil.place(booster.p, clock)
+    boil.o.visible = !s.cast && !s.ship && cold > 0.004
     boil.u.dense.value = cold
     if (boil.o.visible) boil.place(still, clock)
-    const frost = s.ship || s.t > 30 ? 0 : (0.34 + 0.66 * smooth(-2.5, 1, s.t)) * smooth(29, 17, s.t)
-    b(s.ship ? 0 : s.engines, s, trim, frost, clock)
-    u(s.ship ? s.engines : s.t >= 36.6 && s.t < 45 ? 6 : 0, s, trim, 0, clock)
+    const frost = s.cast
+      ? s.cast.id === 'nose'
+        ? 0
+        : smooth(17.4, 19.5, s.v) * smooth(48, 38, s.v)
+      : s.ship || s.t > 30
+        ? 0
+        : (0.34 + 0.66 * smooth(-2.5, 1, s.t)) * smooth(29, 17, s.t)
+    b(s.cast ? s.boosterEngines : s.ship ? 0 : s.engines, s, trim, frost, clock)
+    u(
+      s.cast
+        ? s.v < 172 || s.ship
+          ? s.shipEngines
+          : 0
+        : s.ship
+          ? s.engines
+          : s.t >= 36.6 && s.t < 45
+            ? 6
+            : 0,
+      s,
+      trim,
+      0,
+      clock,
+    )
     // Vapour forms in the cold humid layer and thins out toward the stratosphere.
-    const dense = s.ship || s.t > 34 ? 0 : smooth(2600, 7600, s.alt) * smooth(31000, 15000, s.alt)
+    const dense = s.cast || s.ship || s.t > 34 ? 0 : smooth(2600, 7600, s.alt) * smooth(31000, 15000, s.alt)
     trail.o.visible = dense > 0.004
     if (trail.o.visible) {
       const L = 1000

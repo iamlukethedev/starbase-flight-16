@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { smooth } from './mission'
+import { launchCloud } from './launchcloud'
+import { catchCloud, lobesAt } from './catchcloud'
 
 const vertex = 'varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}'
 // Shared by every participating medium: ray setup, dithering and the depth-limited segment.
@@ -173,6 +175,8 @@ void main(){
  float cover=(1.-tr)*edge;
  gl_FragColor=vec4(mix(sky*(1.-tr),sum,haze)*edge,cover);
 }`
+const side = new T.Vector3(-0.789, 0, 0.614),
+  deep = new T.Vector3(0.614, 0, 0.789)
 export function volumes(manager, compact) {
   const field = new T.Data3DTexture(null, 96, 96, 96)
   field.format = T.RGFormat
@@ -223,7 +227,17 @@ export function volumes(manager, compact) {
     quiet: val(0),
     steps: val(compact ? 24 : 76),
   }
+  const castU = { T: val(0), thin: val(1), swell: val(1), steps: val(compact ? 60 : 150) }
   const steam = pass(billow, plumeU),
+    castSteam = pass(launchCloud, castU),
+    caughtU = {
+      lobe: val(Array.from({ length: 7 }, () => new T.Vector4())),
+      thick: val(1),
+      milk: val(0),
+      clockC: val(0),
+      steps: val(compact ? 56 : 120),
+    },
+    caught = pass(catchCloud, caughtU),
     clouds = pass(cumulus, cloudU)
   // Exhaust, frost and plasma volumes are boxes attached to the vehicles.
   const local = new T.Scene()
@@ -258,11 +272,27 @@ export function volumes(manager, compact) {
         cloudU.clock.value = clock
         cloudU.shift.value = s.ship ? 5200 : 0
         cloudU.quiet.value = s.ship ? 0.13 : 0.195
-        clouds.render(renderer)
+        if (!s.cast) clouds.render(renderer)
+      }
+      if (s.cast && s.v < 43.3) {
+        castU.T.value = s.mission
+        castU.swell.value = 1 + 0.95 * smooth(4.5, 13, s.mission) + 0.12 * smooth(14, 44, s.mission)
+        castU.thin.value = smooth(110, 34, s.v) * smooth(33, 30.5, s.v)
+        uniforms.eye.value.y += high
+        if (s.mission > -9.4) castSteam.render(renderer)
+        uniforms.eye.value.y -= high
+      }
+      if (s.cast && s.v > 401.5 && s.v < 458.5 && s.cast.id !== 'ring') {
+        // The perch looks along one bearing throughout, so the lobes keep one frame.
+        lobesAt(s.v + 1.5 * smooth(401.5, 402.5, s.v) * smooth(416, 409, s.v), side, deep, caughtU.lobe.value)
+        caughtU.clockC.value = s.v - 400
+        caughtU.thick.value = smooth(401, 403, s.v) * (1 - 0.35 * smooth(424, 452, s.v))
+        caughtU.milk.value = smooth(406, 432, s.v)
+        caught.render(renderer)
       }
       const launch = s.t < 32
       const a = launch ? s.t + 3 : 6.5 + s.t - s.end
-      if (a > 0 && a < (launch ? 34 : 24) && s.alt < 6000) {
+      if (!(s.cast && launch) && a > 0 && a < (launch ? 34 : 24) && s.alt < 6000 && !s.cast) {
         plumeU.age.value = a
         plumeU.strength.value = launch
           ? smooth(0, 0.8, a) * smooth(35, 13, a)

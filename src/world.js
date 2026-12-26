@@ -19,6 +19,13 @@ import {
   box,
 } from './models'
 import { clamp, lerp, smooth, sample, approachX } from './mission'
+import { direct, trim as hullTrim } from './director'
+import { hullArt, crown, finRig, noseArt, leeSteel, mast, finMirror, fallGlint, flapEdges } from './closeups'
+import { shots } from './broadcast'
+import { wall, puffsAt, bankAt, downrange, sunPath, read } from './shots'
+import { broadcastSite } from './pad2'
+import { bursts } from './bursts'
+import { column } from './column'
 const pi = Math.PI
 export const V = (...args) => new T.Vector3(...args)
 export function init(canvas, ready) {
@@ -103,6 +110,19 @@ export function init(canvas, ready) {
     around: { value: new T.Vector2() },
     cloudShift: { value: 0 },
     cloudQuiet: { value: 0 },
+    show: { value: 0 },
+    sunSpot: { value: V() },
+    rising: { value: 0 },
+    halo: { value: 0 },
+    edge: { value: 0 },
+    seaTone: { value: V(1, 1, 1) },
+    landTone: { value: new T.Vector4(1, 1, 1, 1) },
+    wall: { value: Array.from({ length: 9 }, () => V()) },
+    wallOn: { value: new T.Vector4(0, -1000, 0, 0) },
+    frame: { value: new T.Vector2(1, 1) },
+    puff: { value: Array.from({ length: 6 }, () => new T.Vector4()) },
+    skyTone: { value: V(1, 1, 1) },
+    skyLean: { value: new T.Vector4(1, 0, 0, 1) },
     shadowTex: { value: null },
     shadowView: { value: sun.shadow.matrix },
     shadowOn: { value: 0 },
@@ -113,10 +133,12 @@ export function init(canvas, ready) {
   const terrain = landscape(scene, uniforms, compact)
   const plants = scrub(scene, uniforms, compact)
   const reflect = reflections(renderer, scene, [skybox, terrain, plants], uniforms)
-  pad(ground, m)
-  industry(ground, m)
-  serviceArea(ground, m)
-  const arms = tower(ground, m)
+  const classic = group(ground)
+  pad(classic, m)
+  industry(classic, m)
+  serviceArea(classic, m)
+  const arms = tower(classic, m)
+  const site = broadcastSite(ground, m)
   const oldPad = group(ground, 242, 0, -257)
   oldPad.rotation.y = 0.5
   const armOne = tower(oldPad, m)
@@ -127,11 +149,45 @@ export function init(canvas, ready) {
   }
   const booster = vehicle(scene, m),
     ship = vehicle(scene, m, true)
+  const art = hullArt(ship.hull),
+    plate = noseArt(ship.hull),
+    hoop = crown(booster.p, m),
+    rig = finRig(scene),
+    mirror = finMirror(rig),
+    glint = fallGlint(booster.p),
+    gleams = flapEdges(ship),
+    antenna = mast(scene),
+    trim = leeSteel(ship.hull),
+    burst = bursts(scene, vol.field),
+    pillar = column(scene, vol.field)
+  renderer.localClippingEnabled = true
+  ship.p.traverse((o) => {
+    if (o.isMesh && o.material.isMeshStandardMaterial) o.material.clippingPlanes = [hullTrim]
+  })
   const updateEffects = effects(scene, tex, m, booster, ship, uniforms, vol, compact)
   let w, h
+  // The programme is a 16:9 picture, and its split screens are two half-size ones.
+  let mode = 'full'
+  const panels = document.createElement('canvas'),
+    pen = panels.getContext('2d')
+  panels.className = 'panels'
+  panels.hidden = true
+  canvas.after(panels)
   function resize() {
     w = innerWidth
     h = innerHeight
+    if (mode !== 'full' && w / h > 1.2) {
+      w = Math.min(innerWidth, Math.round((innerHeight * 16) / 9))
+      h = Math.min(innerHeight, Math.round((innerWidth * 9) / 16))
+    }
+    for (const c of [canvas, panels])
+      Object.assign(c.style, {
+        width: w + 'px',
+        height: h + 'px',
+        left: (innerWidth - w) / 2 + 'px',
+        top: (innerHeight - h) / 2 + 'px',
+      })
+    panels.hidden = mode !== 'split'
     renderer.setPixelRatio(
       (import.meta.env.DEV && window.filmScale) ||
         Math.min(
@@ -140,6 +196,13 @@ export function init(canvas, ready) {
           Math.sqrt(3900000 / (w * h)),
         ),
     )
+    if (mode === 'split') {
+      panels.width = Math.round(w * Math.min(2, devicePixelRatio))
+      panels.height = Math.round(h * Math.min(2, devicePixelRatio))
+      // Each panel is drawn a little large and scaled down, which stands in for the temporal filter.
+      renderer.setPixelRatio(renderer.getPixelRatio() * 0.72)
+      h = Math.round((w * 9) / 16)
+    }
     renderer.setSize(w, h, false)
     cam.aspect = w / h
     cam.updateProjectionMatrix()
@@ -149,7 +212,8 @@ export function init(canvas, ready) {
   const dir = V(),
     aim = V(),
     offset = V()
-  const beam = V(),
+  const up = V(0, 1, 0),
+    beam = V(),
     warm = new T.Color(1, 0.91, 0.8),
     white = new T.Color(1, 0.955, 0.9)
   // The camera reads the same elevation map as the terrain, so it never dips below a dune.
@@ -170,37 +234,158 @@ export function init(canvas, ready) {
       j = clamp(Math.round(v * relief.height), 0, relief.height - 1)
     return (relief.data[(j * relief.width + i) * 4] / 255) * 25.5
   }
-  let lastT = -8,
+  // Paints the sky the programme's own cameras recorded, and matches the haze to it.
+  function backdropFor(s, shot) {
+    const on = shot.kind === 'tele' || shot.paint ? 1 : 0
+    uniforms.wallOn.value.set(on, bankAt(s.v), on, shot.kind === 'perch' ? 1 : 0)
+    renderer.getDrawingBufferSize(uniforms.frame.value)
+    uniforms.edge.value = shot.look[3]
+    uniforms.rising.value = s.v < 190 ? 1 : 0
+    hoop.sleeve.visible = shot.id === 'ring'
+    uniforms.tide.value = s.v > 480 ? 1 : 0
+    uniforms.known.value = shot.kind === 'fins' ? 0 : 1
+    // Steam stands all round the caught booster, so its metal mirrors pale haze and not zenith blue.
+    scene.environmentRotation.x = shot.id === 'ring' ? 1.25 : 0
+    uniforms.laid.value = shot.id === 'ring' ? 1 : 0
+    if (shot.id === 'ring') {
+      sun.intensity *= 0.8
+      scene.environmentIntensity *= 0.72
+    }
+    if (shot.id === 'fins' && s.v > 300) {
+      sun.intensity *= 0.35
+      hemi.intensity *= 0.5
+      scene.environmentIntensity *= 0.45
+    }
+    if (shot.id === 'drone') {
+      // Once the lens reaches the horizon the frosted stack stands against the light.
+      const u = smooth(28.5, 32.5, s.v)
+      sun.intensity *= 1 - 0.62 * u
+      scene.environmentIntensity *= 1 - 0.5 * u
+      hemi.intensity *= 1 - 0.35 * u
+    }
+    if (!on) return
+    if (shot.kind === 'perch' && s.v < 412) uniforms.sunSpot.value.set(...read(sunPath, s.v))
+    else uniforms.sunSpot.value.z = 0
+    if (shot.id === 'arms') {
+      sun.intensity *= 0.3
+      hemi.intensity *= 0.55
+      scene.environmentIntensity *= 0.45
+    }
+    const next = shots[s.index + 1]?.from ?? 1e9
+    wall(s.v, shot.look, uniforms.wall.value, next - 0.02)
+    puffsAt(s.v, uniforms.puff.value)
+    if (shot.kind !== 'tele') return
+    const c = uniforms.wall.value[4]
+    scene.fog.color.setRGB(c.x, c.y, c.z)
+    // Exponential-squared fog that reaches `veil` at the staged distance.
+    scene.fog.density = Math.sqrt(-Math.log(1 - shot.veil)) / 1800
+    sun.intensity *= shot.dim
+    hemi.intensity *= shot.dim
+    scene.environmentIntensity *= shot.dim
+    // Low sun rakes the falling booster; almost no blue skylight reaches the lens.
+    if (shot.keys === 'fallTele') {
+      sun.intensity *= 2.1
+      scene.environmentIntensity *= 0.3
+      hemi.intensity *= 0.8
+      scene.environmentIntensity *= 0.35
+    }
+    if (shot.keys === 'shipTele') hemi.intensity *= 3
+  }
+  let lastShot = -1,
+    lastT = -8,
     lastView = -1,
     lastMenu = false
   function draw(game, menu, view, clock) {
     const s = game.telemetry(),
-      { t, alt, remaining: r } = s
+      parts = s.cast?.parts,
+      next = parts ? 'split' : s.cast ? 'cast' : 'full'
+    if (next !== mode) {
+      mode = next
+      resize()
+    }
+    if (!parts) return paint(game, menu, view, clock, s)
+    pen.fillStyle = '#000'
+    pen.fillRect(0, 0, panels.width, panels.height)
+    pen.imageSmoothingQuality = 'high'
+    const pw = panels.width / 2,
+      ph = (pw * 9) / 16
+    parts.forEach((part, i) => {
+      paint(game, menu, view, clock, { ...s, cast: part, index: 100 + s.index * 2 + i })
+      pen.drawImage(canvas, i * pw, (panels.height - ph) / 2, pw, ph)
+    })
+    return s
+  }
+  function paint(game, menu, view, clock, s) {
+    // The onboard view of entry was recorded far above the altitude on the gauge.
+    if (s.cast?.kind === 'shipaft') s = { ...s, alt: 115000, shipAlt: 115000 }
+    const { t, alt, remaining: r } = s
     let orb = smooth(3000, 45000, alt)
     sunAt(t, beam)
+    // The perch sits a little west of the real one; turn the light with it.
+    if (s.cast?.kind === 'perch') beam.applyAxisAngle(up, -0.14)
     const noon = smooth(136, 152, t),
       space = smooth(9000, 60000, alt)
     uniforms.alt.value = alt
-    uniforms.day.value = 0.21 * smooth(104, 158, t)
+    uniforms.day.value = s.cast
+      ? s.v < 390
+        ? read(downrange, s.v)[0] / 40000
+        : s.cast.kind === 'shipaft'
+          ? 0.0045
+          : 0
+      : 0.21 * smooth(104, 158, t)
     uniforms.clock.value = clock
     uniforms.age.value = t < 34 ? t + 3 : 0
     uniforms.soot.value = smooth(0, 6, t)
+    uniforms.show.value = s.cast ? 1 : 0
+    uniforms.skyTone.value.fromArray(s.cast?.sky ?? [1, 1, 1])
+    uniforms.skyLean.value.fromArray(s.cast?.lean ?? [1, 0, 0, 1])
+    uniforms.halo.value =
+      s.cast?.id === 'fins' ? (s.v > 300 ? 0.35 : 1) : s.cast?.kind === 'shipaft' ? 0.8 : 0
+    uniforms.landTone.value.fromArray(
+      typeof s.cast?.land === 'function' ? s.cast.land(s.v) : (s.cast?.land ?? [1, 1, 1, 1]),
+    )
     uniforms.cloudShift.value = s.ship ? 5200 : 0
-    uniforms.cloudQuiet.value = s.ship ? 0.13 : 0.195
+    uniforms.cloudQuiet.value = s.cast && !s.ship ? 1 : s.ship ? 0.13 : 0.195
     scene.environmentIntensity = lerp(1.02, 0.62, space)
     hemi.intensity = lerp(0.16, 0.05, space)
     sun.intensity = lerp(4.45, 5.4, space)
     sun.color.copy(warm).lerp(white, Math.max(noon * 0.7, space))
     sun.castShadow = true
-    oldPad.visible = alt < 4800
-    arms(s, s.abort || 0)
+    oldPad.visible = alt < 4800 && !s.cast
+    classic.visible = !s.cast
+    site.group.visible = !!s.cast && alt < 9000
+    if (s.cast) site.update(s)
+    else arms(s, s.abort || 0)
     // Structures are close, so a light blue haze is enough for them.
     scene.fog.color.setRGB(0.36, 0.47, 0.6)
     scene.fog.density = lerp(0.00019, 0, smooth(200, 3000, alt))
     let high = Math.max(0, alt - 4000)
     ground.position.y = -high
-    ground.visible = alt < 12000
+    const bare = s.cast?.kind === 'tele'
+    ground.visible = alt < 12000 && !bare
     uniforms.drop.value = high
+    const close = s.cast?.kind === 'aft' || s.cast?.kind === 'shipaft'
+    art.group.visible = art.cover.visible = close
+    plate.visible = s.cast?.id === 'nose' || s.cast?.id === 'drone'
+    hoop.visible = !!s.cast
+    antenna.visible = s.cast?.id === 'ground'
+    trim.visible = s.ship && s.cast?.keys === 'shipTele'
+    art.glare.emissiveIntensity = lerp(0.35, 0.95, smooth(60, 96, s.v ?? 0))
+    uniforms.seaTone.value.set(...(s.cast?.sea ?? [1, 1, 1]))
+    // Two grid fins stand beside the ring camera and none in front of it.
+    booster.fins.forEach((f, i) => {
+      const ring = s.cast?.id === 'ring'
+      f.rotation.y = ring ? -1.822 + [-1.62, 1.62, 0][i] : (i * 2 * pi) / 3 + 0.25
+      f.visible = !((ring || s.cast?.id === 'nose') && i === 2) && s.cast?.keys !== 'fallTele'
+    })
+    rig.visible = s.cast?.kind === 'fins'
+    mirror.now.value = s.v ?? 0
+    mirror.calm.value = s.v > 300 ? 1 : 0
+    glint.rotation.y = booster.sunny ?? 0
+    glint.visible = s.cast?.keys === 'fallTele'
+    for (const o of gleams) o.visible = !!s.ship && s.cast?.keys === 'shipTele'
+    booster.cap.visible = !s.cast
+    ship.pins.visible = !s.cast
     const sep = smooth(37, 44, t)
     const v = s.ship ? ship : booster
     booster.p.visible = !s.ship
@@ -222,6 +407,21 @@ export function init(canvas, ready) {
     // Tiles face the flow and the arms' open side on return; ascent shows a three-quarter view.
     ship.hull.rotation.y = s.ship ? pi / 2 : 0.62
     ship.wear.value = smooth(147, 156, t)
+    ship.painted.value = s.cast ? 1 : 0
+    ship.chill.value = !s.cast
+      ? 0
+      : s.v > 24.2 && s.v < 43.3
+        ? 1
+        : s.v > 561.8
+          ? -1
+          : s.cast.keys === 'shipTele'
+            ? -2
+            : 0
+    ship.flapSkin.color.setHex(
+      s.cast && s.v < 43.3 ? 0x6d706d : s.cast?.keys === 'shipTele' ? 0x6a6a70 : 0x272a2d,
+    )
+    hoop.frosted.visible = !!s.cast && s.v > 24.2 && s.v < 43.3
+    booster.wear.value = s.cast ? smooth(70, 34, s.v) : 0
     for (const { s: side, hinge, fore } of ship.flaps) {
       const angle = smooth(140, 160, t) * smooth(182, 174, t)
       hinge.rotation.y =
@@ -325,6 +525,30 @@ export function init(canvas, ready) {
       cam.lookAt(aim)
       cam.setViewOffset(w, h, -(w / h < 0.92 ? 0.17 : 0.185) * w, 0, w, h)
     }
+    if (s.cast) {
+      cam.near = 0.4
+      direct({ s, game, cam, booster, ship, high, view, shot: s.cast })
+      backdropFor(s, s.cast, high)
+      if (s.cast.kind === 'perch') {
+        // Everything at the catch is seen against the light.
+        scene.environmentIntensity *= 0.5
+        hemi.intensity *= 0.5
+        sun.intensity *= 0.22
+      }
+      antenna.position.copy(cam.position)
+      antenna.quaternion.copy(cam.quaternion)
+      rig.position.copy(cam.position)
+      rig.quaternion.copy(cam.quaternion)
+    } else {
+      uniforms.wallOn.value.set(0, -1000, 0, 0)
+      // Free flight must not inherit anything the last broadcast shot switched on.
+      for (const name of ['edge', 'rising', 'tide', 'laid']) uniforms[name].value = 0
+      uniforms.known.value = 1
+      if (cam.near !== 0.4) {
+        cam.near = 0.4
+        cam.updateProjectionMatrix()
+      }
+    }
     skybox.position.copy(cam.position)
     cam.getWorldDirection(dir)
     uniforms.around.value.set(cam.position.x + dir.x * 130, cam.position.z + dir.z * 130)
@@ -350,9 +574,12 @@ export function init(canvas, ready) {
     air.update(scene, alt, beam, Math.abs(t - lastT) > 1)
     vol.uniforms.sun.value.copy(beam)
     updateEffects(s, clock, cam, game.trim)
+    burst(s, renderer)
+    pillar(s, renderer)
+    if (s.v > 217.6 && s.v < 222.66) booster.p.visible = false
     terrain.position.y = plants.position.y = -high
-    terrain.visible = alt < 17000
-    plants.visible = alt < 2600
+    terrain.visible = alt < 17000 && !bare
+    plants.visible = alt < 2600 && !bare && s.cast?.id !== 'nose'
     reflect(cam, high)
     // Seen from the low camera the catch steam parts to either side of the tower.
     vol.turn = view.id === 2 ? 2.62 : 1.05
@@ -363,6 +590,7 @@ export function init(canvas, ready) {
       s.ship ? 54 : t < 37 ? 125 : 71,
       lastMenu !== menu ||
         Math.abs(t - lastT) > 1 ||
+        (s.index ?? -1) !== lastShot ||
         lastView !== view.id ||
         (lastT <= 100 && t > 100) ||
         t < lastT ||
@@ -376,6 +604,7 @@ export function init(canvas, ready) {
       uniforms.day.value,
     )
     lastT = t
+    lastShot = s.index ?? -1
     lastView = view.id
     lastMenu = menu
     return s

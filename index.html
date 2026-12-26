@@ -13,6 +13,7 @@
   <body>
     <canvas id="world" aria-label="3D simulation of Starship at Starbase"></canvas>
     <div id="shade"></div>
+    <div id="frame" hidden></div>
     <header>
       <button id="home" aria-label="Mission menu">
         <img src="/mark.svg" width="46" height="42" /><strong>STARBASE</strong><i></i
@@ -43,7 +44,8 @@
         <section id="starts">
           <div class="label">START POINT</div>
           <div class="tabs">
-            <button data-start="-8" class="chosen">Full flight</button
+            <button data-start="live" class="chosen">Launch broadcast</button
+            ><button data-start="-8">Free flight</button
             ><button data-start="69">Booster catch</button><button data-start="171">Ship catch</button>
           </div>
         </section>
