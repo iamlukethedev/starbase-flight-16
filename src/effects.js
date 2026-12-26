@@ -394,7 +394,7 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
   const entry = volume(vol, plasma, { heat: val(0), cool: val(0) }, compact ? 22 : 46)
   entry.u.low.value.set(-17, -14, -11)
   entry.u.top.value.set(17, 60, 58)
-  const sats = Array.from({ length: 10 }, () => {
+  const sats = Array.from({ length: 7 }, () => {
     const g = group(scene)
     // Folded bus, stowed arrays and phased-array face.
     box(g, m.bright, 0, 0, 0, 6.7, 0.2, 3.3)
@@ -434,13 +434,15 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
     entry.u.heat.value = heat
     entry.u.cool.value = smooth(146, 153, s.t)
     if (entry.o.visible) entry.place(ship.hull, clock)
+    // After the last release the ship backs away, and the train drops out of view behind it.
+    const parted = 2.6 * Math.max(0, s.t - 128) ** 2
     sats.forEach((sat, i) => {
       const dt = s.t - 114.6 - i * 1.72 - ((i * 7) % 4) * 0.07
-      sat.visible = dt >= 0 && s.t < 133
+      sat.visible = dt >= 0 && s.t < 138
       if (!sat.visible) return
       // Each satellite leaves flat through the slot with a very slow residual spin.
       sat.position
-        .set(3.4 + dt * 4.6, 26 + dt * (((i * 7) % 5) - 2) * 0.05, dt * (((i * 3) % 7) - 3) * 0.035)
+        .set(3.4 + dt * 4.6 + parted, 26 + dt * (((i * 7) % 5) - 2) * 0.05, dt * (((i * 3) % 7) - 3) * 0.035)
         .applyQuaternion(release)
         .add(ship.p.position)
       sat.quaternion
