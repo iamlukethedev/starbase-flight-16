@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no"
+    />
+    <meta name="theme-color" content="#0d161e" />
+    <title>Starship • Flight 16 — Starbase Simulator</title>
+    <link rel="icon" href="/mark.svg" />
+  </head>
+  <body>
+    <canvas id="world" aria-label="3D simulation of Starship at Starbase"></canvas>
+    <div id="shade"></div>
+    <header>
+      <button id="home" aria-label="Mission menu">
+        <img src="/mark.svg" width="46" height="42" /><strong>STARBASE</strong><i></i
+        ><span>SIMULATOR</span>
+      </button>
+      <div class="actions">
+        <button id="audio" class="icon" aria-label="Toggle sound" title="Sound (M)"></button>
+        <button class="icon" id="config" aria-label="Settings" title="Settings"></button>
+        <button class="icon" id="full" aria-label="Fullscreen" title="Fullscreen (F)"></button>
+      </div>
+    </header>
+    <main>
+      <section id="intro">
+        <div class="eyebrow"><em></em>FLIGHT 16</div>
+        <h1><img src="/title.svg" alt="STARSHIP" /></h1>
+        <p>
+          Launch from Starbase. Pilot both stages back<br class="wide" />
+          into the arms of Mechazilla.
+        </p>
+        <div class="cta">
+          <button class="primary" id="launch">
+            <span>Launch mission</span
+            ><svg viewBox="0 0 24 24"><path d="M4 12h15m-7-7 7 7-7 7" /></svg></button
+          ><button id="help">Controls</button>
+        </div>
+      </section>
+      <footer>
+        <section id="starts">
+          <div class="label">START POINT</div>
+          <div class="tabs">
+            <button data-start="-8" class="chosen">Full flight</button
+            ><button data-start="69">Booster catch</button><button data-start="171">Ship catch</button>
+          </div>
+        </section>
+        <div id="place">
+          <svg viewBox="0 0 28 28">
+            <circle cx="14" cy="14" r="9.5" />
+            <path d="M14 0v8m0 12v8M0 14h8m12 0h8" />
+            <circle cx="14" cy="14" r="1" />
+          </svg>
+          <div>Starbase, Texas<small>25°59′ N &nbsp; 97°09′ W</small></div>
+        </div>
+      </footer>
+    </main>
+    <section id="hud" hidden>
+      <div id="top">
+        <div class="label" id="stage"></div>
+        <div id="phase"></div>
+        <div id="timer"></div>
+      </div>
+      <div id="tools">
+        <button class="icon" id="pause" aria-label="Pause"></button
+        ><button class="icon" id="camera" aria-label="Switch camera"></button
+        ><button id="rate">1×</button>
+      </div>
+      <div id="align">
+        <div id="scope"><i></i></div>
+        <div id="signal"></div>
+      </div>
+      <div id="instruments"></div>
+      <div id="guide"></div>
+      <div id="touch">
+        <div id="stick"><b></b></div>
+        <div id="thrust"><button data-burn="1">+</button>THRUST<button data-burn="-1">−</button></div>
+      </div>
+      <div id="progress"></div>
+    </section>
+    <dialog>
+      <button class="icon" id="close" aria-label="Close">×</button>
+      <div id="panel"></div>
+    </dialog>
+    <div id="loader">
+      <img src="/mark.svg" width="76" />
+      <div class="label">STARBASE &nbsp; / &nbsp; FLIGHT 16</div>
+      <progress></progress>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

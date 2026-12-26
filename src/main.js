@@ -1,0 +1,406 @@
+import './style.css'
+import { Soundscape } from './sound'
+const engineAudio = new Soundscape()
+import { init } from './world'
+import { Pilot, clamp, sample } from './mission'
+const $ = (id) => document.getElementById(id),
+  qa = (q) => document.querySelectorAll(q)
+const icon = (d) => '<svg viewBox="0 0 24 24"><path d="' + d + '"/></svg>'
+const muteIcon = () =>
+  icon('M3 9h4l5-4v14l-5-4H3Z ' + (sound ? 'M16 9q3 3 0 6m3-9q6 6 0 12' : 'M16 10l5 5m0-5-5 5'))
+let blur = true,
+  sound = false,
+  manual = false,
+  start = -8,
+  game = new Pilot(),
+  view,
+  menu = true,
+  rate = 1,
+  running = false,
+  clock = 0
+let keys = {},
+  input = { x: 0, z: 0, burn: 0 },
+  touch = { x: 0, z: 0, burn: 0 }
+function resetView(id = 0) {
+  view = { id, yaw: 0, el: 0, zoom: 1, blur }
+}
+resetView()
+$('audio').innerHTML = muteIcon()
+$('full').innerHTML = icon('M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5')
+$('config').innerHTML = icon(
+  'M9.5 4 10 2h4l.5 2 2.9 1.7 2.1-.6 2 3.5-1.5 1.6v3.6l1.5 1.6-2 3.5-2.1-.6-2.9 1.7-.5 2h-4l-.5-2-2.9-1.7-2.1.6-2-3.5L4 13.8v-3.6L2.5 8.6l2-3.5 2.1.6ZM15.5 12a3.5 3.5 0 1 0-7 0 3.5 3.5 0 1 0 7 0',
+)
+$('help').insertAdjacentHTML(
+  'afterbegin',
+  icon('M6 6h12q3 0 4 7l.5 3q0 5-5 1L16 15H8l-1.5 2q-5 4-5-1l.5-3q1-7 4-7Zm1 3v4m-2-2h4m6 1h.2M18 10h.2'),
+)
+$('pause').innerHTML = icon('M8 5v14M16 5v14')
+$('camera').innerHTML = icon('M3 7h4l2-3h6l2 3h4v13H3ZM16 13a4 4 0 1 0-8 0 4 4 0 1 0 8 0')
+const dialog = document.querySelector('dialog')
+function load() {
+  try {
+    const world = init($('world'), () => {
+      // Upload textures and warm the plume pass while the loading cover is up.
+      world.draw(new Pilot(1), false, view, 0)
+      requestAnimationFrame(() => {
+        world.draw(game, menu, view, 0)
+        requestAnimationFrame(() => {
+          running = true
+          $('loader').hidden = true
+        })
+      })
+    })
+    return world
+  } catch (error) {
+    $('loader').innerHTML =
+      '<h2>3D rendering unavailable</h2><p>Enable WebGL 2 and hardware acceleration, then reload.</p>'
+    throw error
+  }
+}
+const world = load()
+function go(t) {
+  menu = t === undefined
+  resetView()
+  game = new Pilot(menu ? -8 : t, manual)
+  document.querySelector('main').hidden = !menu
+  document.body.classList.toggle('playing', !menu)
+  $('hud').hidden = menu
+  rate = 1
+  $('rate').textContent = '1×'
+  dialog.close()
+  clear()
+}
+qa('[data-start]').forEach(
+  (b) =>
+    (b.onclick = () => {
+      qa('[data-start]').forEach((el) => el.classList.toggle('chosen', b === el))
+      start = Number(b.dataset.start)
+      $('launch').firstChild.textContent = start < 0 ? 'Launch mission' : 'Start approach'
+    }),
+)
+$('launch').onclick = () => go(start)
+$('home').onclick = () => go()
+$('camera').onclick = () => resetView((view.id + 1) % 4)
+$('rate').onclick = () => {
+  $('rate').textContent = (rate = rate === 1 ? 2 : rate === 2 ? 4 : rate === 4 ? 0.5 : 1) + '×'
+}
+$('audio').onclick = () => {
+  sound = !sound
+  if (sound) engineAudio.start()
+  engineAudio.update(game.telemetry(), sound, dialog.open, 0)
+  $('audio').innerHTML = muteIcon()
+}
+$('full').onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen()
+  else await document.documentElement.requestFullscreen()
+}
+if (!document.fullscreenEnabled) $('full').hidden = true
+function panel(title, html, buttons) {
+  $('panel').innerHTML = '<div class="label">FLIGHT 16</div><h2>' + title + '</h2>' + html
+  buttons.forEach(([name, fn], i) => {
+    let b = document.createElement('button')
+    b.textContent = name
+    b.onclick = fn
+    if (!i) b.className = 'primary'
+    $('panel').appendChild(b)
+  })
+  if (!dialog.open) dialog.showModal()
+  clear()
+}
+function close() {
+  if (game.failed || game.done) go()
+  else dialog.close()
+}
+$('close').onclick = close
+dialog.oncancel = (e) => {
+  e.preventDefault()
+  close()
+}
+const back = () => (menu ? dialog.close() : pause())
+const settings = () => {
+  panel(
+    'Settings',
+    '<label>Guidance<select id="assist"><option>Assisted</option><option>Precision</option></select></label><label>Motion blur<select id="blur"><option>Off</option><option>On</option></select></label><label>Sound<select id="sfx"><option>Off</option><option>On</option></select></label><p>Assisted guidance corrects drift. Precision puts you in charge of lateral alignment against a stronger crosswind. Both modes manage the main burn.</p><p><a href="/credits.txt" target="_blank" rel="noopener">Mission &amp; asset credits ↗</a></p>',
+    [['Done', back]],
+  )
+  $('blur').selectedIndex = +blur
+  $('blur').onchange = (e) => (view.blur = blur = !!e.target.selectedIndex)
+  $('assist').selectedIndex = +manual
+  $('sfx').selectedIndex = +sound
+  $('assist').onchange = (e) => (game.manual = manual = !!e.target.selectedIndex)
+  $('sfx').onchange = () => $('audio').click()
+}
+const help = () =>
+  panel(
+    'Flight controls',
+    [
+      ['Steer', 'W A S D / Arrows'],
+      ['Thrust trim', 'Shift + / Ctrl −'],
+      ['Orbit / Zoom', 'Drag / Scroll'],
+      ['Cycle 4 cameras', 'C'],
+      ['Pause / Resume', 'Space'],
+      ['Sound / Fullscreen', 'M / F'],
+    ]
+      .map(([a, b]) => '<label>' + a + '<b>' + b + '</b></label>')
+      .join('') +
+      '<p>Keep the dot inside the green circle. The line shows drift. Release trim before contact. The pins must reach the arms within 2 m of center at 2.4 m/s or slower. On touchscreens, steer with the thumbstick, trim with + / − and pinch to zoom.</p>',
+    [['Got it', back]],
+  )
+$('config').onclick = settings
+$('help').onclick = help
+const pause = () =>
+  panel('Paused', '', [
+    ['Resume', close],
+    ['Controls', help],
+    ['Settings', settings],
+    ['Restart', () => go(start)],
+    ['Mission menu', () => go()],
+  ])
+$('pause').onclick = pause
+function clear() {
+  keys = {}
+  touch = { x: 0, z: 0, burn: 0 }
+  $('stick').firstChild.style.transform = ''
+}
+window.onblur = () => {
+  clear()
+  if (!menu && !dialog.open) pause()
+}
+window.onkeydown = (e) => {
+  const k = e.key.toLowerCase()
+  if (!menu && ['control', 'shift', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k))
+    e.preventDefault()
+  if (dialog.open) {
+    if (k === ' ' && $('panel').querySelector('h2').textContent === 'Paused') {
+      e.preventDefault()
+      close()
+    }
+    return
+  }
+  if (e.repeat) return
+  keys[k] = true
+  if (k === 'm') $('audio').click()
+  if (k === 'f') $('full').click()
+  if (k === 'c' && !menu) $('camera').click()
+  if (k === 'escape' || k === ' ') {
+    e.preventDefault()
+    if (!menu) pause()
+    else if (k === ' ') go(start)
+  }
+}
+window.onkeyup = (e) => (keys[e.key.toLowerCase()] = false)
+const canvas = $('world')
+let drag
+const fingers = new Map()
+let span = 0
+canvas.onpointerdown = (e) => {
+  fingers.set(e.pointerId, e)
+  drag = e
+  canvas.setPointerCapture(e.pointerId)
+  if (fingers.size === 2) span = pinch()
+}
+function pinch() {
+  const [a, b] = fingers.values()
+  return Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY))
+}
+canvas.onpointermove = (e) => {
+  if (!fingers.has(e.pointerId) || !drag) return
+  fingers.set(e.pointerId, e)
+  if (fingers.size === 2) {
+    const next = pinch()
+    view.zoom = clamp((view.zoom * span) / next, 0.3, 2.5)
+    span = next
+    return
+  }
+  view.yaw -= (e.clientX - drag.clientX) * 0.006
+  view.el = clamp(view.el + (e.clientY - drag.clientY) * 0.005, -1, 1)
+  drag = e
+}
+canvas.onlostpointercapture = (e) => {
+  fingers.delete(e.pointerId)
+  drag = fingers.values().next().value
+}
+canvas.onwheel = (e) => (view.zoom = clamp(view.zoom * Math.exp(e.deltaY * 0.001), 0.3, 2.5))
+canvas.ondblclick = () => resetView(view.id)
+const stick = $('stick')
+stick.onpointerdown = (e) => {
+  stick.setPointerCapture(e.pointerId)
+  steer(e)
+}
+function steer(e) {
+  const r = stick.getBoundingClientRect()
+  touch.x = clamp((e.clientX - r.x - r.width / 2) / 32, -1, 1)
+  touch.z = clamp((e.clientY - r.y - r.height / 2) / 32, -1, 1)
+  stick.firstChild.style.transform = 'translate(' + touch.x * 30 + 'px,' + touch.z * 30 + 'px)'
+}
+stick.onpointermove = (e) => {
+  if (stick.hasPointerCapture(e.pointerId)) steer(e)
+}
+stick.onlostpointercapture = () => {
+  touch.x = touch.z = 0
+  stick.firstChild.style.transform = ''
+}
+qa('[data-burn]').forEach((b) => {
+  b.onpointerdown = (e) => {
+    b.setPointerCapture(e.pointerId)
+    touch.burn = +b.dataset.burn
+  }
+  b.onlostpointercapture = () => (touch.burn = 0)
+})
+function result() {
+  let c = game.catches.at(-1)
+  const rows = game.catches
+    .map(
+      (v) =>
+        '<label>' +
+        (v.ship ? 'Starship' : 'Super Heavy') +
+        '<b>' +
+        v.error.toFixed(2) +
+        ' m offset</b></label>',
+    )
+    .join('')
+  const msg = game.failed
+    ? c.cause +
+      ' · ' +
+      c.velocity.toFixed(1) +
+      ' m/s at ' +
+      c.angle.toFixed(1) +
+      '° tilt. Aim within 2 m, below 2.4 m/s and under 2.5° tilt.'
+    : 'Recovery score &nbsp; ' +
+      Math.round(game.catches.reduce((a, b) => a + b.score, 0) / game.catches.length) +
+      ' / 100'
+  panel(game.failed ? 'Missed catch' : 'Mission complete', rows + '<p>' + msg + '</p>', [
+    [
+      game.failed ? 'Retry catch' : 'Fly again',
+      () => {
+        const previous = game.failed && c.ship ? game.catches.slice(0, -1) : []
+        go(game.failed ? (c.ship ? 171 : 69) : start)
+        game.catches = previous
+      },
+    ],
+    ['Mission menu', () => go()],
+  ])
+}
+const time = (n) =>
+  [Math.floor(n / 3600), Math.floor((n % 3600) / 60), Math.floor(n % 60)]
+    .map((v) => String(v).padStart(2, '0'))
+    .join(':')
+const set = (id, v) => {
+  if ($(id).textContent !== v) $(id).textContent = v
+}
+let guideTip = ''
+function hud(s) {
+  set('stage', s.ship ? 'STARSHIP  /  S43' : s.t < 37 ? 'STARSHIP  /  FLIGHT 16' : 'SUPER HEAVY  /  B23')
+  set('phase', s.phase)
+  set('timer', 'T' + (s.t < 0 ? '−' : '+') + time(Math.abs(s.mission) + 1e-6))
+  $('align').hidden = !s.landing
+  if (s.landing) {
+    const x = s.trackX ?? game.x,
+      z = s.trackZ ?? game.z
+    const err = Math.hypot(x, z)
+    const near = s.pins && s.pins.gap < 2.5
+    const good = err <= 2 && (!near || (s.pins.speed <= 2.4 && s.pins.angle <= 2.5))
+    const marker = $('scope').firstElementChild
+    marker.style.transform = 'translate(' + clamp(x * 8.5, -36, 36) + 'px,' + clamp(z * 8.5, -36, 36) + 'px)'
+    marker.style.setProperty('--heading', Math.atan2(game.vz, game.vx) + 'rad')
+    marker.style.setProperty('--drift', Math.min(30, Math.hypot(game.vx, game.vz) * 10) + 'px')
+    set(
+      'signal',
+      err.toFixed(1) +
+        ' M OFFSET\n' +
+        (s.pins
+          ? Math.max(0, s.pins.gap).toFixed(1) +
+            ' M TO ARMS\n' +
+            (s.vertical > 0 ? '↑ ' : '↓ ') +
+            Math.abs(s.vertical).toFixed(1) +
+            ' M/S'
+          : 'ALIGNMENT'),
+    )
+    $('signal').style.color = good ? '#bdffdf' : '#ffb38b'
+    marker.style.background = good ? '#a1ffce' : '#ff632b'
+  }
+  const alt = s.alt + (s.dynamic ? 0 : game.dy)
+  const speed = s.dynamic
+    ? s.speed
+    : Math.hypot(s.speed + (s.landing ? -1 : 1) * game.vy * 3.6, game.vx * 3.6, game.vz * 3.6)
+  const html = [
+    [alt < 1000 ? Math.round(alt) : (alt / 1000).toFixed(1), 'ALTITUDE', alt < 1000 ? 'm' : 'km'],
+    [Math.round(speed).toLocaleString('en-US'), 'SPEED', 'km/h'],
+    [s.engines, 'ENGINES', ''],
+    s.dynamic ? [Math.round(s.throttle * 100), 'THROTTLE', '%'] : [Math.round(game.trim * 20), 'TRIM', '%'],
+  ]
+    .map(
+      ([v, l, u]) =>
+        '<div><div class="label">' + l + '</div><strong>' + v + '</strong><span>' + u + '</span></div>',
+    )
+    .join('')
+  if ($('instruments').innerHTML !== html) $('instruments').innerHTML = html
+  const tip = game.failed
+    ? 'APPROACH ENDED'
+    : s.remaining <= 0
+      ? s.ship
+        ? 'SHIP SECURED'
+        : 'BOOSTER SECURED   /   TRANSFERRING TO STARSHIP'
+      : s.landing
+        ? 'CENTER THE DOT  /  SOFT CONTACT BELOW 2.4 M/S'
+        : '<kbd>WASD</kbd>STEER<kbd>SHIFT / CTRL</kbd>TRIM<kbd>C</kbd>CAMERA'
+  if (guideTip !== tip) $('guide').innerHTML = guideTip = tip
+  // The key hints step aside once flying is under way, and return on each new leg.
+  $('guide').classList.toggle('quiet', !s.landing && s.remaining > 0 && s.t > 9 && !(s.t > 100 && s.t < 107))
+  $('progress').style.setProperty('--t', ((s.t + 8) / 207) * 100 + '%')
+}
+let last = performance.now()
+function loop(now) {
+  let dt = clamp((now - last) / 1000, 0, 0.1)
+  last = now
+  if (running && dialog.open) engineAudio.update(game.telemetry(), sound, true, 0)
+  if (running && !dialog.open) {
+    clock += dt
+    if (!menu) {
+      const on = (a, b) => +(keys[a] || keys[b] || false)
+      input.x = touch.x + on('d', 'arrowright') - on('a', 'arrowleft')
+      input.z = touch.z + on('s', 'arrowdown') - on('w', 'arrowup')
+      input.burn = touch.burn + on('shift', '=') - on('control', '-')
+      for (let t = dt * rate; t > 0; t -= 1 / 90) game.step(Math.min(t, 1 / 90), input)
+    }
+    let s = world.draw(game, menu, view, clock)
+    engineAudio.update(s, sound, false, game.trim)
+    if (!menu) hud(s)
+    if (game.failed || game.done) result()
+  }
+  requestAnimationFrame(loop)
+}
+requestAnimationFrame(loop)
+if (import.meta.env.DEV)
+  window.sim = {
+    world,
+    get game() {
+      return game
+    },
+    seek(t) {
+      go(-8)
+      this.advance(t)
+      running = false
+      this.render()
+    },
+    advance(t) {
+      while (game.t < t - 1e-7 && !game.done && !game.failed)
+        game.step(Math.min(t - game.t, 1 / 90), { x: 0, z: 0, burn: 0 })
+      if (Math.abs(game.t - t) < 1e-7) game.t = t
+    },
+    render() {
+      let s = world.draw(game, menu, view, clock)
+      if (!menu) hud(s)
+    },
+    menu() {
+      go()
+      running = false
+      this.render()
+    },
+    run() {
+      running = true
+    },
+    get view() {
+      return view
+    },
+  }

@@ -1,0 +1,26 @@
+{
+  "name": "starbase-flight-16",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fontsource-variable/space-grotesk": "^6.0.0",
+    "@fontsource/barlow": "^6.0.0",
+    "@fontsource/ibm-plex-mono": "^6.0.0",
+    "three": "^0.180.0"
+  },
+  "type": "module",
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3",
+    "vite": "^7.3.8"
+  }
+}
