@@ -94,8 +94,8 @@ export function column(scene, field) {
       // In front of the ground, behind the vehicle that carries the camera.
       vertexShader: `uniform int mode;
 void main(){
- vec4 c=projectionMatrix*vec4(0.,0.,mode==6?-75.:-420.,1.);
- gl_Position=vec4(position.xy,mode==1||mode==6?c.z/c.w:0.,1.);
+ vec4 c=projectionMatrix*vec4(0.,0.,-420.,1.);
+ gl_Position=vec4(position.xy,mode==1?c.z/c.w:0.,1.);
 }`,
       fragmentShader: `precision highp sampler3D;
 uniform sampler3D field;uniform vec2 size,core;uniform float now,glint;uniform int mode;
@@ -227,21 +227,6 @@ void main(){
     o.rgb+=vec3(2.2,1.9,2.1)*exp(-dot(k,k))*core.x;
    }
   }
- }else if(mode==6){
-  // The caught booster stands in its own steam: grey shade on the left, sunlit cream on the right.
-  float n=billow(p*vec2(.0042,.0052)+vec2(now*.035,-now*.06),now*.05);
-  float n2=billow(p*vec2(.011,.012)+vec2(-now*.05,now*.09)+9.,now*.09);
-  float w=n*.65+n2*.35;
-  float ringed=smoothstep(430.,250.,p.x-(p.y-150.)*.10);
-  float left=ringed*clamp(.60+.75*(w-.4)+.25*smoothstep(700.,200.,p.y),0.,1.);
-  lay(o,mix(vec3(.105,.120,.135),vec3(.36,.40,.42),smoothstep(.45,.85,w)*smoothstep(600.,150.,p.y)+.10),left*.86);
-  float back=smoothstep(90.,20.,abs(p.x-470.-30.*(w-.4))-30.)*smoothstep(330.,60.,p.y);
-  lay(o,vec3(.62,.68,.70),back*(.35+.6*w)*smoothstep(400.,280.,p.y));
-  float shade=smoothstep(640.,1000.,p.x+(p.y-330.)*.5)*smoothstep(200.,400.,p.y+(p.x-900.)*.30);
-  lay(o,vec3(.055,.056,.055),shade*.72);
-  float thick=core.x;
-  float right=smoothstep(560.,760.,p.x)*thick*clamp(.25+1.5*(w-.25)+.4*smoothstep(500.,150.,p.y),0.,1.);
-  lay(o,mix(vec3(.30,.31,.31),vec3(.86,.83,.70),smoothstep(520.,120.,p.y)*(.5+.8*w)),right*.92);
  }else if(mode==2){
   // Frost on the tanks behind the payload bay, seen from the same camera.
   vec2 a=vec2(556.,196.),b=vec2(726.,378.),c=vec2(712.,403.),d=vec2(600.,356.);
@@ -294,13 +279,6 @@ void main(){
    // The gap filler between tiles stays bright across the reflection.
    o.rgb+=g*glint*(vec3(.055,.065,.085)+vec3(1.15,1.13,1.10)*hot*hot*g);o.a=max(o.a,g*g*glint*hot*.9);
   }
- }else if(mode==5){
-  // Low sun on the lagoon, broken by ripples and by the bars between the channels.
-  vec2 q=(p-fire.xy)/fire.zw;
-  float bars=smoothstep(.30,.62,billow(vec2(p.x*.006,p.y*.085),1.));
-  float ripple=.6+.8*billow(vec2(p.x*.05,p.y*.9),now*1.5);
-  float g=exp(-dot(q,q)*1.6)*mix(.45,1.,bars)*ripple+exp(-dot(q*.8,q*.8))*.16;
-  o=vec4(vec3(2.1,2.05,1.9)*g*core.x,min(1.,g*core.x)*.55);
  }else if(mode==4){
   // A cloud bank inland, lying along the limb.
   vec2 q=p-fire.xy;q=vec2(q.x*core.x+q.y*core.y,-q.x*core.y+q.y*core.x);
@@ -309,37 +287,60 @@ void main(){
   float m=smoothstep(.02,.40,d)*.86;
   o=vec4(mix(vec3(.24,.42,.78),vec3(.62,.74,.92),smoothstep(.1,.8,d)),1.)*m;
  }else{
+  // Nothing of it reaches the sides of the picture.
+  if(p.x<340.||p.x>1060.)discard;
   // The curtain rides up with the stack and shears back at its edges.
   float y=p.y/720.,climb=curtain.w,thick=curtain.y;
   float left=mix(484.,528.,y)-thick*mix(16.,4.,y),right=mix(846.,742.,y)+thick*mix(56.,46.,y);
+  // Before the vapour thickens the ice still sits on the hull itself.
+  float hullL=486.+p.y*.063,hullR=803.-p.y*.171,grow=smoothstep(.10,.45,thick);
+  left=mix(hullL,left,grow);right=mix(hullR+8.,right,grow);
   float scale=mix(1.,.62,y);
-  vec2 q=vec2((p.x-640.)/scale,p.y/scale+climb*(mix(26.,11.,y)));
-  float edge=lump(q*vec2(.00011,.000075),.2+now*.05),fine=billow(q*vec2(.021,.012),now*.5);
-  float rag=((edge-.5)*150.+(fine-.42)*60.)*thick*scale;
-  float inside=min(p.x-left+rag*.55,right-p.x+rag);
-  float m=smoothstep(-1.,mix(3.,9.,thick),inside);
-  float line=p.y-curtain.x+(fine-.4)*50.;
-  m*=smoothstep(-30.,60.,line);
+  vec2 q=vec2((p.x-640.)/scale,p.y/scale+climb*26.);
+  // Broad folds hang down the sheet and sway; smaller rolls drift inside them.
+  q.x+=46.*(lump(q*vec2(.000035,.00003),now*.04)-.5);
+  float fold=.5+grad(vec3(q*vec2(.0125,.0026),now*.25))*.95+grad(vec3(q*vec2(.034,.0075)+5.,now*.35))*.30;
+  float roll=.5+grad(vec3(q*vec2(.044,.0150)+vec2(fold*1.4,0.),now*.5))*.95;
+  float fine=lump(q*vec2(.00070,.00026)+roll*.0012,now*.08);
+  float lit=.5+grad(vec3((q+vec2(6.,-10.))*vec2(.044,.0150)+vec2(fold*1.4,0.),now*.5))*.95-roll;
+  float knob=billow(q*vec2(.030,.022),now*.4),broad=lump(vec2(q.x*.00002,q.y*.00007),.6);
+  float rag=((broad-.5)*90.+(knob-.42)*60.+(fine-.5)*16.)*thick*scale;
+  float inside=min(p.x-left+rag*.45,right-p.x+rag);
+  float m=smoothstep(-1.,mix(6.,9.,thick),min(inside,p.x-left+rag*.45-4.))*smoothstep(-1.,3.,right-p.x+rag);
+  float line=p.y-curtain.x+(roll-.5)*70.;
+  m*=smoothstep(-40.,90.,line);
   // Bare icy steel shows until the vapour closes over it.
-  float across_=(p.x-(left+right)*.5)/(right-left);
-  float veil=mix(.40,1.,smoothstep(.05,.62,thick+(edge-.5)*.9));
-  float mid=(1.-smoothstep(.22,.44,abs(across_)))*(1.-smoothstep(.45,.95,thick));
-  float rim=smoothstep(mix(46.,120.,thick),6.,right-p.x+rag*.8)*mix(.72,1.,thick);
-  float back=smoothstep(60.,0.,p.x-left)*thick;
-  float streak=lump(vec2((p.x-640.)/scale*.00042,q.y*.000022),.35);
-  vec2 e=vec2(5.,-3.);
-  float relief=clamp((billow((q+e*.8)*vec2(.021,.012),now*.5)-fine)*2.2+.35+fine*.35,0.,1.);
-  float bands=.55+.45*smoothstep(.02,.10,abs(across_+.20))*smoothstep(.015,.07,abs(across_-.05));
-  vec3 c=mix(vec3(.105,.115,.14),vec3(.30,.32,.36),smoothstep(.25,.75,mix(streak*.6+edge*.4,.42+.10*(streak-.5),mid)))*mix(bands,1.,smoothstep(.35,.9,thick));
-  c*=mix(1.,.62+.76*relief,mix(.18,1.,smoothstep(.2,.9,thick)));
-  c=mix(c,vec3(.93,.92,.90)*(.52+.72*relief),clamp(rim,0.,1.)*.94);
-  c+=vec3(.10,.10,.11)*back*relief;
+  float veil=mix(.30,.99,smoothstep(.0,.38,thick+(fold-.5)*.45+(roll-.5)*.15));
+  float tone=smoothstep(.0,1.,fold*.58+roll*.18+fine*.24);
+  vec3 c=mix(vec3(.036,.038,.047),mix(vec3(.180,.177,.195),vec3(.225,.195,.185),smoothstep(.45,1.,y)*min(1.,curtain.z*1.6)),tone)*(1.+1.1*lit*thick);
+  // The sun reaches only the ragged right hand edge.
+  float depth=right-p.x+rag,wide=mix(26.,64.,smoothstep(.25,.75,broad*.6+roll*.4))*mix(.8,1.,thick);
+  float rim=smoothstep(wide,wide*.25,depth)*smoothstep(-40.,190.,p.y-120.+(roll-.5)*120.+400.*smoothstep(.7,1.,thick));
+  c=mix(c,vec3(1.05,1.02,.97)*(.55+.75*knob+.8*lit),clamp(rim,0.,1.)*.95);
+  float back=smoothstep(34.,0.,p.x-left+rag*.45)*thick;
+  c+=vec3(.10,.085,.075)*back*(.4+knob);
   // Engine light works its way up inside the sheath.
-  float blush=smoothstep(.40,.64,lump(q*vec2(.00008,.00004)+3.,.9))*smoothstep(.15,1.,y+curtain.z*.25-.2)*curtain.z;
-  c=mix(c,vec3(.78,.40,.24)*(.55+.8*relief),clamp(blush,0.,1.)*.72*(1.-rim*.8));
-  float base=curtain.z>1.?smoothstep(545.-45.*edge,650.,p.y):0.;
-  c=mix(c,vec3(2.3,1.05,.55)*(.55+.9*relief),base*(1.-rim*.4));
+  float blush=smoothstep(.34,.86,lump(q*vec2(.00008,.00005)+3.,.9)*.8+fold*.2)*smoothstep(.30,1.05,y+max(0.,curtain.z-.5)*.35)*min(1.,curtain.z*1.6);
+  c=mix(c,vec3(.42,.235,.165)*(.6+.9*tone),clamp(blush,0.,1.)*.62*(1.-rim*.8));
+  float base=curtain.z>1.?smoothstep(545.-45.*broad,650.,p.y+30.*(roll-.5)):0.;
+  c=mix(c,vec3(2.3,1.05,.55)*(.55+.6*fine+.3*tone),base*(1.-rim*.4));
   o=vec4(c,1.)*m*veil;
+  float coat=1.-smoothstep(.16,.50,thick);
+  if(coat>0.){
+   // Ice on the tank: it starts in a comb of teeth under a dark ring and runs down in fine streaks.
+   float u=clamp((2.*p.x-hullL-hullR)/(hullR-hullL),-1.,1.),drop=p.y-curtain.x-27.*sqrt(1.-u*u);
+   float comb=.5+.5*cos(asin(u)*104.),run=.5+grad(vec3(q*vec2(.075,.0045),now*.2))*.7+grad(vec3(q*vec2(.21,.012),now*.3))*.35;
+   float chip=(knob-.42)*22.+(fine-.5)*8.,deep=smoothstep(0.,320.,drop);
+   vec3 ice=mix(vec3(.062,.072,.082),vec3(.118,.128,.138),clamp(run*.6+.3*u+.12,0.,1.))*(1.+.35*smoothstep(26.,4.,drop));
+   float side=right-4.*(1.-grow)-p.x+mix(chip*(.4+.6*deep),rag,grow),lip=mix(8.,30.,deep)*(.55+.9*broad+.5*(roll-.5));
+   ice=mix(ice,vec3(.27,.27,.27),smoothstep(lip*3.2,lip*.8,side)*.7);
+   ice=mix(ice,vec3(.98,.96,.92)*(.55+.8*knob),smoothstep(lip,lip*.35,side));
+   float on=smoothstep(-1.,2.,p.x-hullL)*smoothstep(-1.,2.,side);
+   float frost=smoothstep(-2.,2.,drop)*mix(smoothstep(.25,.75,comb)*.75,1.,smoothstep(8.,17.,drop)),ring=smoothstep(-20.,-13.,drop)*(1.-frost);
+   vec4 skin=vec4(mix(ice,vec3(.030,.030,.031),ring/max(ring+frost,1e-3)),1.)*on*max(frost*.95,ring*.72)*coat;
+   o*=1.-.8*coat;
+   o=o+skin*(1.-o.a);
+  }
   o.rgb+=vec3(.5,.19,.07)*base*exp(-pow((p.x-655.)/190.,2.))*.6;
  }
  if(o.a<.002&&dot(o.rgb,o.rgb)<.00001)discard;
@@ -359,35 +360,13 @@ void main(){
   scene.add(front)
   return (s, renderer) => {
     const id = s.cast && s.index < 100 ? s.cast.id : '',
-      aft = id === 'aft' && s.v < 162,
+      // The aft camera's cloud and tail are drawn in afttail.js.
+      aft = false,
       nose = id === 'nose'
     renderer.getDrawingBufferSize(u.size.value)
     u.now.value = s.v ?? 0
     o.visible = aft
-    const bank = id === 'fins' && s.v > 309 && s.v < 352
-    const sea = id === 'catch' && s.v > 399.4 && s.v < 432.2
-    const ring = id === 'ring'
-    front.visible = aft || nose || bank || sea || ring
-    front.material.depthTest = ring
-    if (ring) {
-      front.material.uniforms.mode.value = 6
-      u.core.value.set(read(sunlit, s.v)[0], 0)
-    }
-    if (sea) {
-      front.material.uniforms.mode.value = 5
-      const [x, y, wide, tall, shown] = read(
-        glitter,
-        s.v > 418.6 && s.v < 418.7 ? (s.v < 418.65 ? 418.6 : 418.7) : s.v,
-      )
-      u.fire.value.set(x, y, wide, tall)
-      u.core.value.set(shown, 0)
-    }
-    if (bank) {
-      front.material.uniforms.mode.value = 4
-      const [x, y, long, wide, turn] = read(limbCloud, s.v)
-      u.fire.value.set(x, y, long, wide)
-      u.core.value.set(Math.cos((turn * Math.PI) / 180), Math.sin((turn * Math.PI) / 180))
-    }
+    front.visible = aft || nose
     if (aft) {
       u.mode.value = 1
       front.material.uniforms.mode.value = 2
@@ -400,8 +379,8 @@ void main(){
     } else if (nose) {
       front.material.uniforms.mode.value = 3
       const up = read(passing, s.v)[0]
-      // The frost line sits just under the payload bay, 112 m up the stack.
-      const angle = Math.atan((112 + up - 145.8) / 19) + (32.7 * Math.PI) / 180
+      // The frost line sits under the dark ring, 120 m up the stack.
+      const angle = Math.atan((120 + up - 145.8) / 19) + (32.7 * Math.PI) / 180
       const line = angle > 1.35 ? -2000 : 360 - 632 * Math.tan(angle)
       u.curtain.value.set(line, read(shroud, s.v)[0], read(shroud, s.v)[1], up)
     }
@@ -410,15 +389,6 @@ void main(){
 const shroud = table(
   '18 0 0|19 .05 0|20 .12 .05|21 .30 .15|22 .55 .35|22.5 .72 .6|23 .85 .85|23.6 .95 1.05|24 1 1.3|24.2 1 1.4',
 )
-// Sun on the water beside the tower: centre, half width, half height, strength.
-const glitter = table(
-  '399.4 1100 660 130 20 .3|400 1090 612 130 20 .9|402 1106 524 140 20 1|404.5 1050 474 130 18 1|406 1044 463 120 16 1|408 990 446 115 14 .9|410 870 443 90 13 .7|412 862 443 80 12 .6|418.6 862 445 80 12 .25|418.7 420 350 70 10 .35|422 340 345 80 20 .8|425 205 322 85 34 1|428 110 318 75 36 .9|431.5 -20 320 70 36 .8',
-)
-// Centre, half length, half width (pixels) and slope of the bank beside the limb.
-const limbCloud = table(
-  '309 905 170 220 46 66|320 905 430 215 44 70|330 852 520 140 30 77|345 882 640 100 20 82|352 886 700 60 10 84',
-)
-const sunlit = table('432 0|435 .08|438 .3|440 .55|442 .9|452 1')
 const flash = table(
   '43.3 0|49 .12|52 .45|55 1|58 .8|62 .35|66 .3|92 .35|100 .42|112 .5|122 .8|130 .7|145 .9|162 .8',
 )

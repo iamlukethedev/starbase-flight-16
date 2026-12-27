@@ -18,22 +18,29 @@ export function backdrop(scene, uniforms, compact) {
       fragmentShader:
         atmosphere +
         skyLookup +
-        `varying vec3 dir;uniform sampler2D earth,cloud,noiseTex;uniform highp sampler3D field;
+        `varying vec3 dir;uniform mat3 gaze;uniform sampler2D earth,cloud,noiseTex;uniform highp sampler3D field;
    uniform float alt,day;uniform vec3 sun,skyTone;uniform vec4 skyLean;
-   uniform float clock;uniform sampler2D deltaMap;uniform highp sampler2D shoreTex;uniform float show,rising,halo;uniform vec3 sunSpot;uniform float edge;uniform vec3 wall[9];uniform vec4 wallOn;uniform vec2 frame;uniform vec4 puff[6];
+   uniform float clock;uniform sampler2D deltaMap;uniform highp sampler2D shoreTex;uniform float show,rising,halo;uniform vec4 landTone;uniform vec3 sunSpot;uniform float edge;uniform vec3 wall[9];uniform vec4 wallOn;uniform vec2 frame;uniform vec4 puff[6];
    float puffs(vec2 p,out float light){
-    // Distant cumulus painted at its measured place, lit from the upper right.
+    // Distant cumulus painted at its measured place: heaped tops, flat grey bases, lit from the upper left.
     float a=0.;light=0.;
     for(int i=0;i<6;i++){
-     if(puff[i].z<1.)continue;
-     vec2 q=(p-puff[i].xy)/puff[i].zw;
-     if(dot(q,q)>4.)continue;
-     vec2 w=p/430.+float(i)*3.1;
-     float n=texture(field,vec3(w,.3)).r*.55+texture(field,vec3(w*2.7,.6)).r*.28+texture(field,vec3(w*5.1,.2)).r*.13;
-     float n2=texture(field,vec3(w+vec2(.05,-.07),.3)).r*.55+texture(field,vec3(w*2.7+vec2(.1,-.13),.6)).r*.28+n*.09;
-     float d=1.22-length(q*vec2(1.,q.y>0.?1.7:1.)*.82)+(n-.5)*1.75;
-     float k=smoothstep(-.02,1.15,d);k*=.72+.28*k;
-     light=mix(light,clamp(.60+(n-n2)*2.6-q.y*.42,.18,1.1),k);
+     vec4 b=puff[i];
+     if(b.z<1.)continue;
+     vec2 o=p-b.xy;
+     // Stubby clouds lean up to the right, long ones lie level.
+     o.y+=o.x*.17*smoothstep(4.4,2.2,b.z/b.w);
+     vec2 q=o/b.zw;
+     if(dot(q,q)>5.)continue;
+     // The detail belongs to the cloud and travels with it.
+     vec2 w=o/clamp(b.w*9.,190.,460.)+float(i)*3.17+.4;
+     float n1=texture(field,vec3(w,.3)).r-.5,n2=texture(field,vec3(w*2.3,.6)).r-.5,n3=texture(field,vec3(w*5.3+n2*.2,.2)).r-.5,n4=texture(field,vec3(w*12.,.8)).r-.5;
+     vec2 e=vec2(-.030,-.045);
+     float up=(texture(field,vec3(w+e,.3)).r-.5-n1)*1.1+(texture(field,vec3((w+e*.5)*2.3,.6)).r-.5-n2)*.55;
+     float d=1.30-length(q*vec2(1.,q.y>0.?1.30:1.))+n1*.95+n2*.50+n3*.19+n4*.06;
+     float k=smoothstep(-.10,1.02,d);k*=(.62+.38*k)*mix(.58,1.,smoothstep(13.,46.,b.w));
+     float l=clamp(.63-q.y*.42-q.x*.12-up*1.7+n3*.15,.24,1.02)*(1.55-p.x*(1.25-p.x*.00039)/1280.)*mix(1.,1.4,smoothstep(58.,72.,b.w));
+     light=mix(light,l,k);
      a=max(a,k);
     }
     return a;
@@ -102,6 +109,7 @@ export function backdrop(scene, uniforms, compact) {
     float veil=smoothstep(.40,.60,texture(field,vec3(b/260.,.45)).r);
     return max(0.,n-mix(.52,.44,veil))*7.+veil*.16;
    }
+   vec2 w_(vec2 q){return q+(vec2(texture(field,vec3(q/140.,.33)).r,texture(field,vec3(q/140.,.83)).r)-.5)*22.;}
    vec3 surface(vec3 p,vec3 d,float px){
     vec2 radial=mat2(.40,-.9165,-.9165,-.40)*p.xz;
     vec2 st=vec2(.2301,.6444)+radial*vec2(.177,.318)+vec2(day,0.);
@@ -124,9 +132,34 @@ export function backdrop(scene, uniforms, compact) {
     if(show>.5){float g=dot(land,vec3(.3,.59,.11)),w=dot(water,vec3(.3,.59,.11));
      land=mix(land,vec3(g)*vec3(1.03,1.,1.04),.80);water=mix(water,vec3(w)*vec3(.78,1.,1.16),.72*(1.-smoothstep(30.,60.,alt*.001)));}
     vec3 col=mix(land,water,sea)*(light+ambient);
+    float falling=step(.3,halo)*step(halo,.4);
     if(show>.5&&length(q)<1500.){
      vec3 near=coastland(q,px,sea);
      {float g=dot(near,vec3(.3,.59,.11));near=mix(near,vec3(g)*vec3(.96,1.,1.10),.42*smoothstep(9000.,15000.,alt));}
+     // Farm blocks inland, and shoals and channels showing through the bay.
+     if(falling>0.){
+      // Holdings of no two shapes: nearest of scattered seeds, on ground bent out of true.
+      vec2 bent=q+4.5*(vec2(texture(field,vec3(q/19.,.12)).r,texture(field,vec3(q/19.+.4,.58)).r)-.5);
+      vec2 f=mat2(.91,.41,-.41,.91)*bent/3.,cell=floor(f);
+      float best=9.,k=0.;
+      for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+       vec2 id=cell+vec2(i,j);
+       vec3 r=fract(sin(vec3(dot(id,vec2(127.1,311.7)),dot(id,vec2(269.5,183.3)),dot(id,vec2(12.9,78.2))))*43758.5453);
+       vec2 o=f-id-r.xy;
+       // Boxy distances keep the straight fence lines of fields.
+       float far=max(abs(o.x)*(.7+.6*r.z),abs(o.y)*(1.3-.6*r.z));
+       if(far<best){best=far;k=fract(r.z*7.31);}
+      }
+      float off_=q.x-shoreKm(q.y),farm=smoothstep(-14.,-24.,off_)*smoothstep(.36,.52,texture(field,vec3(q/47.,.66)).r)*(1.-smoothstep(1.,3.,px));
+      near*=mix(1.,.52+1.6*k*k,farm*(.55+.45*texture(field,vec3(q/9.,.44)).r));
+      float relief_=texture(field,vec3(q/13.,.24)).r*.65+texture(field,vec3(q/4.3,.91)).r*.35;
+      near*=1.+2.4*(relief_-.5)*smoothstep(-26.,-12.,off_)*smoothstep(1.,-3.,off_);
+      // The lagoon behind the barrier island, ragged on its landward side, with pale shoals.
+      float wide_=off_+(relief_-.5)*13.,bay=smoothstep(-13.,-11.,wide_)*smoothstep(-1.,-2.2,off_);
+      float shoal=smoothstep(.46,.68,texture(field,vec3(vec2(off_/23.,q.y/131.),.47)).r*.75+relief_*.25);
+      near=mix(near,mix(vec3(0.,.004,.02),vec3(.20,.19,.16),shoal),bay);
+      near=mix(near,vec3(.36,.33,.26),smoothstep(-2.2,-1.6,off_)*smoothstep(0.,-.5,off_)*smoothstep(.3,.6,relief_));
+     }
      col=near*(light+ambient);
      // The whole coast sits under blue air in these pictures.
      float g=dot(col,vec3(.3,.59,.11));
@@ -149,17 +182,99 @@ export function backdrop(scene, uniforms, compact) {
      if(rising>.5&&alt>40000.)deck=max(deck,smoothstep(34.,52.,q.x+14.*(texture(field,vec3(q/70.,.4)).r-.5)));
      od=od*max(deck,smoothstep(-420.,-620.,q.x))+deck*bank(q,px);
     }
+    // From the booster's camera at altitude the deck is almost unbroken: granules and thin streaks.
+    float high_=step(.9,halo),crumple=.5;
+    if(high_>0.){
+     vec2 a_=mat2(.86,.51,-.51,.86)*w_(q),b_=mat2(.96,-.28,.28,.96)*w_(q);
+     vec3 fade=1.-smoothstep(vec3(3.,1.2,.5),vec3(11.,4.5,2.),vec3(px));
+     float grain_=mix(.5,texture(field,vec3(a_/27.,.31)).r,fade.x)*.5+mix(.5,texture(field,vec3(b_/10.,.63)).r,fade.y)*.32+mix(.5,texture(field,vec3(a_.yx/4.1,.87)).r,fade.z)*.18;
+     float body_=texture(field,vec3(q/390.,.53)).r;
+     float streak=texture(field,vec3(a_.x/540.,a_.y/34.,.19)).r*.65+texture(field,vec3(a_.x/170.,a_.y/11.,.44)).r*.35;
+     float puff_=smoothstep(.49,.60,grain_+(body_-.5)*.5);
+     od=od*.18+puff_*(.55+.6*body_)+smoothstep(.5,.78,streak)*.3+smoothstep(.45,.75,body_)*.14;
+     // Crumpled cells a few kilometres across, clumped, faded out before they alias toward the limb.
+     vec2 crinkle=mix(q,w_(q),.35);
+     float clump=smoothstep(.38,.62,texture(field,vec3(a_/58.,.57)).r);
+     crumple=mix(.5,texture(field,vec3(mat2(.96,-.28,.28,.96)*crinkle/6.4,.27)).r,1.-smoothstep(.5,1.5,px))*.6+mix(.5,texture(field,vec3(mat2(.86,.51,-.51,.86)*crinkle/2.4,.71)).r,1.-smoothstep(.18,.65,px))*.4;
+     crumple=mix(.5,crumple,.35+.65*clump);
+     od=od*(.45+1.1*smoothstep(.36,.62,crumple))+smoothstep(.55,.70,crumple)*.3;
+    }
+    // The long bank off the coast has a torn, hard edge at this exposure.
+    if(falling>0.&&od>.01){
+     float torn=texture(field,vec3(q/17.,.37)).r*.6+texture(field,vec3(q/5.5,.71)).r*.4;
+     od=smoothstep(.02,.22,od+(torn-.53)*.9)*(.5+od);
+    }
     float c=1.-exp(-od*2.6);
     // Neighbouring depth toward the sun shades the lee side; farther depth casts on the sea.
     float lee=max(0.,cover(st,q+up*2.6,px)-od*.55)+max(0.,cover(st,q+up*7.,px)-od)*.8;
     float shade=1.-exp(-cover(st,q+up*4.5,px)*2.);if(show>.5){shade*=.0;lee*=.35;}
     col*=1.-.60*shade;
+    if(high_>0.)col=col*.6+vec3(.022,.064,.21)*light*.5;
     float lit=mix(.60,1.12,smoothstep(.05,.9,od))*exp(-lee*1.25);
     vec3 top=vec3(.90,.92,.95)*(light*1.15*lit+ambient*1.15);
+    if(high_>0.)top*=vec3(.84,.91,1.08)*(.55+.9*texture(field,vec3(q/13.,.9)).r)*(.55+.9*smoothstep(.3,.7,crumple));
     return mix(col,top,c*.97);
    }
+   // Entry, seen back along the hull: colour by distance from the limb, in picture pixels,
+   // positive out to space. One broken wedge of cloud lies on a plain azure sea.
+   // The grade deepens saturated blues, so they go in a little greyer than they were read.
+   vec3 tone(vec3 c){c=mix(c,vec3(dot(c,vec3(.3,.59,.11))),.22);return pow(c/255.,vec3(2.2))*.9;}
+   // Smooth value noise in picture space; the baked field steps visibly when stretched.
+   float soft(vec2 p){
+    vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
+    #define H(o) fract(sin(dot(i+o,vec2(127.1,311.7)))*43758.5453)
+    return mix(mix(H(vec2(0.,0.)),H(vec2(1.,0.)),u.x),mix(H(vec2(0.,1.)),H(vec2(1.,1.)),u.x),u.y);
+   }
+   vec3 entrySky(float s,vec3 d,vec3 q){
+    vec2 uv=gl_FragCoord.xy/frame;uv.x=(uv.x-.5)*min(1.,frame.x/frame.y*.5625)+.5;
+    vec2 px=vec2(uv.x,1.-uv.y)*vec2(1280.,720.);
+    vec3 c=tone(vec3(196.,212.,232.));
+    s+=28.*smoothstep(0.,30.,s);
+    if(s>0.){
+     c=mix(c,tone(vec3(142.,188.,236.)),smoothstep(3.,34.,s));
+     c=mix(c,tone(vec3(80.,136.,216.)),smoothstep(30.,80.,s));
+     c=mix(c,tone(vec3(38.,82.,170.)),smoothstep(72.,150.,s));
+     c=mix(c,tone(vec3(14.,41.,114.)),smoothstep(140.,255.,s));
+     c=mix(c,tone(vec3(5.,17.,66.)),smoothstep(250.,380.,s));
+     c=mix(c,tone(vec3(1.,4.,22.)),smoothstep(370.,520.,s));
+     c+=vec3(.16,.09,.02)*exp(-pow((s-4.)/6.,2.));
+     return c;
+    }
+    float in_=-s;
+    c=mix(c,tone(vec3(156.,192.,230.)),smoothstep(2.,30.,in_));
+    c=mix(c,tone(vec3(100.,150.,204.)),smoothstep(25.,100.,in_));
+    c=mix(c,tone(vec3(70.,118.,174.)),smoothstep(90.,230.,in_));
+    c=mix(c,tone(vec3(38.,78.,126.)),smoothstep(220.,500.,in_));
+    float n=texture(field,q/97.).r*.55+texture(field,q/31.+.3).r*.3+texture(field,q/11.+.7).r*.15;
+    c*=.94+.12*n;
+    // Right-hand edge of the wedge, traced row by row, then torn by noise.
+    float y=px.y,right=mix(830.,735.,smoothstep(300.,390.,y));
+    right=mix(right,690.,smoothstep(390.,430.,y));right=mix(right,545.,smoothstep(430.,485.,y));
+    right=mix(right,420.,smoothstep(485.,560.,y));right=mix(right,318.,smoothstep(560.,625.,y));
+    vec2 way=vec2(-.83,.56),at=vec2(dot(px,way),dot(px,vec2(.56,.83)));
+    // Fibres drawn out along the wind, bent gently so that no two run quite parallel.
+    float bend=soft(px/140.)-.5,fine=soft(px/23.+4.);
+    vec2 w=at+vec2(30.*(fine-.5),34.*bend+9.*(soft(px/47.+9.)-.5));
+    float row=soft(w/vec2(150.,24.))*.5+soft(w/vec2(70.,9.)+17.)*.32+soft(w/vec2(34.,4.5)+31.)*.18;
+    float fleck=texture(field,vec3(px/54.,.83)).r*.55+texture(field,vec3(px/19.,.11)).r*.45;
+    float tuft=soft(px/38.+2.)*.6+fine*.4;
+    float inside=(right-px.x)/110.+(row-.5)*2.6+(tuft-.5)*1.6;
+    // Small soft tufts in rows, finer toward the limb, fraying into single threads at the edge.
+    float grain=soft(w/vec2(17.,7.)+51.)*.55+soft(w/vec2(8.,4.)+77.)*.3+soft(px/3.5)*.15;
+    inside+=(grain-.5)*2.4;
+    float deck=smoothstep(-.5,1.6,inside)*smoothstep(4.,45.,in_)*(1.-smoothstep(590.,665.,y));
+    deck*=.2+.8*smoothstep(.30,.68,row*.34+tuft*.16+grain*.5);
+    // A few lone puffs low on the right.
+    float puffs_=0.;
+    vec3 lone[7]=vec3[7](vec3(1068.,568.,17.),vec3(1092.,578.,12.),vec3(1052.,549.,8.),vec3(1192.,451.,12.),vec3(1216.,486.,8.),vec3(984.,606.,11.),vec3(874.,662.,19.));
+    for(int i=0;i<7;i++){vec2 o=(px-lone[i].xy)/lone[i].z;puffs_=max(puffs_,smoothstep(.15,.85,1.2-length(o*vec2(.85,1.15))+(fleck-.5)*3.));}
+    vec3 cream=mix(tone(vec3(232.,230.,222.)),tone(vec3(158.,176.,200.)),smoothstep(380.,800.,px.x+(row-.5)*260.));
+    c=mix(c,cream,clamp(deck,0.,1.)*.95);
+    return mix(c,tone(vec3(150.,168.,190.)),puffs_*.8);
+   }
    void main(){
-    vec3 d=normalize(dir);
+    // The hull camera's fit turns and magnifies what lies behind the ship; elsewhere it is one.
+    vec3 d=normalize(gaze*dir);
     float h=max(.03,alt*.001);
     float mu=dot(d,sun);
     vec3 col=skyAt(d);
@@ -188,14 +303,49 @@ export function backdrop(scene, uniforms, compact) {
       // Exposed for the dark hull, the air at the limb burns out into a broad blue band.
       if(hit>0.){float face=max(0.,dot(-d,normalize(vec3(0.,RG+h,0.)+d*hit)));
        float lum=dot(ground,vec3(.3,.59,.11));ground=mix(ground,vec3(.035,.10,.33)*.8+lum*vec3(.62,.86,1.22)*(.35+.65*halo),.75);air*=mix(vec3(.28,.52,.95),vec3(1.),halo);
-       air+=vec3(.10,.30,.95)*pow(1.-face,5.)*.9*halo;}
-      else{float up_=d.y>0.?1e3:max(0.,(RG+h)*sqrt(max(0.,1.-d.y*d.y))-RG);air+=vec3(.05,.22,1.)*(1.1*exp(-up_/13.)+.10*exp(-up_/30.)*smoothstep(h*.95,h*.4,up_));}
+       air+=vec3(.10,.30,.95)*pow(1.-face,5.)*.9*halo;
+       // Over-exposed toward the limb, where the whole deck turns white-cyan.
+       air+=vec3(.12,.26,.46)*pow(1.-face,2.4)*step(.9,halo);}
+      else{float up_=d.y>0.?1e3:max(0.,(RG+h)*sqrt(max(0.,1.-d.y*d.y))-RG);air+=vec3(.05,.22,1.)*(1.1*exp(-up_/13.)+.10*exp(-up_/30.)*smoothstep(h*.95,h*.4,up_));
+       // A veil of blue scattered inside the lens beyond the limb.
+       float tangent_=max(0.,(RG+h)*sqrt(max(0.,1.-d.y*d.y))-RG);
+       if(d.y<0.)air+=vec3(.004,.012,.055)*exp(-max(0.,tangent_-10.)/34.)*step(.9,halo);}
      }
      vec3 veil=mix(thr,vec3(dot(thr,vec3(.2,.55,.25))),.5);
      col=mix(col,ground*veil+air,high);
      disc*=thr;
+     if(abs(halo-.8)<.05){
+      float above=asin(clamp(d.y,-1.,1.))+acos(RG/(RG+h));
+      col=entrySky(above/max(1e-6,length(dFdx(d))*frame.x/1280.),d,vec3(normalize(vec3(0.,RG+h,0.)+d*max(hit,0.)).xz*6371.,.4));
+      disc*=0.;
+     }
     }
     if(hit<0.)col+=disc*(1.-smoothstep(9000.,14000.,alt)*.2)*sunThrough(h,max(.0,sun.y));
+    // The camera on the hull climbing away exposes the ground well up, with a thin bright beach,
+    // air that thickens to the right and, near staging, the sun coming off the water at the top right.
+    float hull=step(.5,show)*step(.5,rising)*step(landTone.a,.5)*step(landTone.r,.5)*smoothstep(12000.,17000.,alt);
+    if(hull>0.){
+     vec2 uv=gl_FragCoord.xy/frame;uv.x=(uv.x-.5)*min(1.,frame.x/frame.y*.5625)+.5;
+     vec2 at=vec2(uv.x,1.-uv.y)*vec2(1280.,720.);
+     if(hit>0.){
+      vec3 p=normalize(vec3(0.,RG+h,0.)+d*hit);
+      vec2 q=mat2(.40,-.9165,-.9165,-.40)*p.xz*6371.+vec2(day*40000.,0.);
+      float wide=hit*.0011/max(.05,dot(-d,p)),off=q.x-shoreKm(q.y);
+      float line=1.-smoothstep(wide*.35,wide*1.25+.03,abs(off));
+      // Toward staging the country keeps more of its darks than the water beside it.
+      float inland=step(off,0.)*smoothstep(27000.,40000.,alt);
+      vec3 up_=col*mix(vec3(1.50,1.62,1.68),vec3(1.34,1.40,1.48),inland);
+      up_=max(vec3(0.),mix(up_,vec3(.09,.17,.40)+(up_-vec3(.09,.17,.40))*1.3,inland));
+      // Toward the right the thick air is already pale, and only turns bluer.
+      up_=mix(up_,col*vec3(1.0,1.08,1.42),smoothstep(750.,1200.,at.x));
+      col=mix(col,up_,hull);
+      col=mix(col,vec3(.40,.47,.60),line*.8*hull);
+     }
+     vec2 o=(at-vec2(1245.,-5.))/vec2(175.,75.);
+     col=mix(col,vec3(.95,.97,1.),.88*exp(-dot(o,o))*smoothstep(27000.,33000.,alt)*(1.-smoothstep(36000.,41000.,alt))*hull);
+     vec2 side=(at-vec2(1290.,255.))/vec2(110.,130.);
+     col=mix(col,vec3(.15,.19,.34),exp(-dot(side,side))*smoothstep(36000.,41000.,alt)*hull);
+    }
     // Polariser and lens falloff of the programme's cameras darken one side of the sky.
     col*=skyTone*mix(1.,skyLean.w,smoothstep(-.45,.45,dot(d,skyLean.xyz)));
     if(wallOn.x>0.){
@@ -205,12 +355,20 @@ export function backdrop(scene, uniforms, compact) {
      vec3 a=vec3((g.x-1.)*(g.x-2.)*.5,g.x*(2.-g.x),g.x*(g.x-1.)*.5),b=vec3((g.y-1.)*(g.y-2.)*.5,g.y*(2.-g.y),g.y*(g.y-1.)*.5);
      vec3 w=vec3(0.);
      for(int i=0;i<9;i++)w+=wall[i]*a[i%3]*b[i/3];
+     // Where the light climbs steeply the parabola dips below both neighbours; hold it up.
+     vec2 q=clamp(g,0.,1.999),e=fract(q);int at=int(q.x)+3*int(q.y);
+     vec3 flat4=mix(mix(wall[at],wall[at+1],e.x),mix(wall[at+3],wall[at+4],e.x),e.y);
+     w=max(w,flat4*.74);
      // The grade darkens the corners again later, so lift them by the same amount here.
      w=max(w,vec3(0.))/(1.-edge*dot(uv-.5,uv-.5));
      float light;vec2 px=uv*vec2(1280.,720.);
      if(sunSpot.z>0.){
       float r=length(px-sunSpot.xy);
-      w+=sunSpot.z*(vec3(6.,5.8,5.4)*smoothstep(46.,14.,r)+vec3(2.1,2.1,2.05)*exp(-r/30.)*(1.+.35*cos(atan(px.y-sunSpot.y,px.x-sunSpot.x)*8.+.6))+vec3(.55,.57,.57)*exp(-r/80.)+vec3(.20,.21,.21)*exp(-r/210.));
+      float a=atan(px.y-sunSpot.y,px.x-sunSpot.x);
+      // Aperture blades: seven thin, uneven rays around a small burnt-out core.
+      float ray=pow(.5+.5*cos(a*7.+1.1),4.)*(.55+.45*sin(a*3.+.7))+pow(.5+.5*cos(a*14.+.4),6.)*.14;
+      // A broad burnt disc in a soft wide bloom; the blades barely show.
+      w+=sunSpot.z*(vec3(6.,5.8,5.4)*smoothstep(46.,20.,r)+vec3(1.9,1.86,1.7)*exp(-max(0.,r-30.)/13.)+vec3(.3,.29,.26)*ray*exp(-max(0.,r-28.)/30.)+vec3(.22,.226,.232)*exp(-r/95.)+vec3(.085,.09,.096)*exp(-r/300.));
      }
      if(wallOn.w>0.){
       // High haze is streaked, never a plain gradient.
@@ -218,16 +376,13 @@ export function backdrop(scene, uniforms, compact) {
       float n=texture(field,vec3(h*.55+clock*.0006,.3)).r*.6+texture(field,vec3(h*1.7,.7)).r*.28+texture(field,vec3(h*4.4,.4)).r*.12;
       w*=mix(1.,.62+.80*n,wallOn.w*smoothstep(350.,900.,px.x+(300.-px.y)*.3));
      }
-     float k=puffs(px,light);
-     w=mix(w,mix(w*1.15,vec3(.62,.60,.57),clamp(light,0.,1.)*.88),k*.92*wallOn.z);
-     if(wallOn.y>-900.){
-      // Cloud bank sliding past the long lens.
-      vec2 q=px/420.;q.x-=clock*.02;
-      float n=texture(field,vec3(q*.34,.2)).r*.66+texture(field,vec3(q*.80,.5)).r*.27+texture(field,vec3(q*1.9,.8)).r*.06+texture(field,vec3(q*4.,.3)).r*.01;
-      float d=(wallOn.y-px.x)/190.+(n-.5)*3.;
-      float m=(texture(field,vec3(q*.34+vec2(-.02,.02),.2)).r-texture(field,vec3(q*.34,.2)).r)*.7;
-      w=mix(w,mix(vec3(.13,.135,.135),vec3(.30,.31,.29),clamp(.35+m*1.6+d*.22,0.,1.)),smoothstep(0.,.62,d));
+     if(wallOn.w<0.){
+      float n=texture(field,vec3(px/vec2(520.,900.),.4+clock*.004)).r;
+      w*=1.-vec3(.10,.11,.14)*smoothstep(135.,0.,abs(px.x-745.+(n-.5)*70.))*(.6+.8*n);
+      if(wallOn.w<-1.5)w*=.03+.97*smoothstep(55.,165.,px.y+70.*pow((px.x-640.)/640.,2.)+18.*n);
      }
+     float k=puffs(px,light);
+     w=mix(w,mix(w*1.15,vec3(.62,.60,.57),clamp(light,0.,1.6)*.88),k*.94*wallOn.z);
      col=w;
     }
     gl_FragColor=vec4(col,1.);

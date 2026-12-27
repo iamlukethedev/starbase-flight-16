@@ -1,8 +1,8 @@
 import * as T from 'three'
 import { smooth } from './mission'
-import { armsAt } from './pad2'
-import { dressArm } from './closeups'
 import { finaleTower } from './finale'
+import { longLens } from './longlens'
+import { caughtShip } from './caught'
 const pi = Math.PI,
   tau = 2 * pi,
   up = new T.Vector3(0, 1, 0)
@@ -126,9 +126,14 @@ export function vehicle(root, m, ship = false) {
     h = ship ? 54 : 71,
     wear = { value: 0 },
     chill = { value: 0 },
+    sunlit = { value: 0 },
     painted = { value: 0 },
     flaps = []
-  const enginesAt = engines(p, m, ship)
+  let profileOf
+  root_.userData.booster = !ship
+  // The long lens never resolves what hangs below the ship's skirt.
+  if (ship) p.foot = group(p)
+  const enginesAt = engines(p.foot ?? p, m, ship)
   if (!ship) {
     // Tanks full of cold propellant wear a coat of frost, ribbed by the stringers underneath.
     const skin = m.steel.clone()
@@ -210,7 +215,7 @@ export function vehicle(root, m, ship = false) {
       box(p, m.dark, 4.48 * Math.sin(a), 2.2, 4.48 * Math.cos(a), 0.53, 0.8, 0.24, 0, a)
     }
   } else {
-    let profile = []
+    const profile = (profileOf = [])
     for (let i = 0; i <= 40; i += 2) profile.push(new T.Vector2(4.5, Math.max(1.45, i)))
     for (let i = 1; i <= 40; i++) {
       // Dense samples toward the tip keep the cap round.
@@ -236,30 +241,47 @@ export function vehicle(root, m, ship = false) {
      line*=smoothstep(ends-.10,ends+.16,girth);
       scar+=line*(smoothstep(54.-30.*b,54.,up)*.55+.35*smoothstep(11.,0.,abs(up-22.-26.*a))*b);
      }
-     if(chill<-1.5){
-      // Long lens after entry: the body is even, and short strokes radiate from the nose.
-      float lane=around*34.+.12*sin(up*1.3+around*5.),row=(up-34.)*.42+3.7*fract(sin(floor(lane)*17.3)*437.5);
-      float pick=fract(sin(floor(lane)*12.98+floor(row)*78.2)*4375.5);
-      float dash=smoothstep(.5,.12,abs(fract(lane)-.5))*smoothstep(0.,.25,fract(row))*smoothstep(1.,.45,fract(row));
-      scar=dash*step(.52,pick)*(.4+.9*pick)*smoothstep(37.,45.,up+3.*pick);
-     }
      scar=min(scar,1.);
      // The cap itself is scoured in patches of roughly tile size.
      vec3 cap=hullAt*vec3(1.3,.8,1.3);
      float mottled=.5+.25*sin(cap.x+1.7*sin(cap.y*1.3+cap.z))+.25*sin(cap.z*1.6+1.9*sin(cap.x*.9-cap.y));
-     scar=max(scar,(chill<-1.5?.12:1.)*(.22+.34*mottled)*smoothstep(44.,53.,up+2.5*mottled));
+     scar=max(scar,(.22+.34*mottled)*smoothstep(44.,53.,up+2.5*mottled));
     }`
+    // The long lens sees a sharper cone with a shoulder: radius against distance behind the tip.
+    const pointed = `
+    float pointed(float d){
+     float r=mix(0.,.27,clamp(d/.08,0.,1.));
+     r=mix(r,.50,clamp((d-.08)/.3,0.,1.));
+     r=mix(r,.76,clamp((d-.38)/.45,0.,1.));
+     r=mix(r,1.93,clamp((d-.83)/1.87,0.,1.));
+     r=mix(r,2.42,clamp((d-2.7)/.7,0.,1.));
+     r=mix(r,3.4,clamp((d-3.4)/2.5,0.,1.));
+     r=mix(r,3.95,clamp((d-5.9)/2.7,0.,1.));
+     r=mix(r,4.35,clamp((d-8.6)/2.7,0.,1.));
+     return mix(r,4.5,clamp((d-11.3)/2.7,0.,1.));
+    }`
+    // Against a violet sky the skin is painted outright, free of sun and seams.
+    p.lens = longLens()
     const age = (shader) => {
+      Object.assign(shader.uniforms, p.lens.uniforms)
       shader.uniforms.wear = wear
       shader.uniforms.chill = chill
+      shader.uniforms.sunlit = sunlit
       shader.uniforms.painted = painted
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vHull;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvHull=position;')
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <common>',
-        '#include <common>\nvarying vec3 vHull;uniform float wear,chill,painted;',
-      )
+        .replace('#include <common>', '#include <common>\nvarying vec3 vHull;uniform float chill;' + pointed)
+        .replace(
+          '#include <begin_vertex>',
+          `#include <begin_vertex>
+    if(chill<-1.5&&position.y>40.){float r=length(position.xz);if(r>.001)transformed.xz*=min(1.,pointed(54.-position.y)/r);}
+    vHull=transformed;`,
+        )
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nvarying vec3 vHull;uniform float wear,chill,painted,sunlit;' + p.lens.head,
+        )
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\n' + p.lens.body)
     }
     const skin = m.steel.clone()
     skin.customProgramCacheKey = () => 'flown-steel'
@@ -277,8 +299,10 @@ export function vehicle(root, m, ship = false) {
     float soot=chill>-1.5?clamp(-chill,0.,1.):0.;
     float ice=max(chill,0.)*(1.-smoothstep(30.6,31.2,vHull.y+.3*sin(atan(vHull.x,vHull.z)*23.)));
     float lines=smoothstep(.05,.02,abs(abs(atan(vHull.x,-vHull.z))-.30))*step(5.,vHull.y);
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.50,.58,.72)*(1.-.45*lines)*(.92+.08*sin(vHull.y*3.4)),ice);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.36,.40)*(1.-.35*lines)*(.96+.04*sin(vHull.y*3.4)),ice);
     diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.060,.060,.057),vec3(.150,.140,.125),.35*band+.5*scar),soot*.88);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.91,1.05,1.24),step(.5,chill));
+    diffuseColor.rgb*=1.+1.3*sunlit*painted;
     `,
       )
       s.fragmentShader = s.fragmentShader.replace(
@@ -312,12 +336,45 @@ export function vehicle(root, m, ship = false) {
     diffuseColor.rgb*=mix(1.28,.67+id*.81+line*.99,strength);
     float patchy=fract(sin(floor(vHull.y/3.64)*91.7+floor(atan(vHull.x,vHull.z)*3.)*17.3)*4375.5);
     diffuseColor.rgb*=1.+wear*(1.1+1.5*patchy);
-    if(chill<-1.5)diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.20,.20,.215),.72);
     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.42,.40,.37),scar*wear*.72);
     `,
       )
     }
     mesh(p, new T.LatheGeometry(profile, 72, pi * 0.485, pi * 1.03), tiles)
+    // Fittings the long lens does not resolve: hoops, and the rods of the forward flaps.
+    const shy = m.al.clone()
+    shy.customProgramCacheKey = () => 'shy'
+    shy.onBeforeCompile = (s) => {
+      m.al.onBeforeCompile(s)
+      s.uniforms.chill = chill
+      s.uniforms.look = p.lens.uniforms.look
+      s.fragmentShader = s.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float chill,look;')
+        .replace(
+          '#include <clipping_planes_fragment>',
+          '#include <clipping_planes_fragment>\nif(chill<-1.5||look>.5)discard;',
+        )
+    }
+    p.shy = shy
+    // The long lens draws its own two pairs of flaps.
+    p.flapSkin = m.dark.clone()
+    p.flapSkin.customProgramCacheKey = () => 'flap'
+    p.flapSkin.onBeforeCompile = (s) => {
+      s.uniforms.chill = chill
+      Object.assign(s.uniforms, p.lens.uniforms)
+      s.vertexShader = s.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vStation;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvStation=position.y;')
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform float chill;varying float vStation;' + p.lens.head,
+        )
+        .replace(
+          '#include <dithering_fragment>',
+          '#include <dithering_fragment>\nif(chill<-1.5)discard;\nif(look>.5)gl_FragColor=vec4(develop(look>1.5?vec3(.075,.10,.12):mix(vec3(.20,.31,.43),vec3(.09,.15,.21),turned.y),vec2(.5)),1.);',
+        )
+    }
     for (let s of [-1, 1])
       for (let fore of [false, true]) {
         const shape = new T.Shape(),
@@ -339,7 +396,7 @@ export function vehicle(root, m, ship = false) {
             bevelThickness: 0.16,
             bevelSegments: 3,
           }),
-          (p.flapSkin ??= m.dark.clone()),
+          p.flapSkin,
           -3.56 * s,
           0,
           0,
@@ -348,7 +405,7 @@ export function vehicle(root, m, ship = false) {
         flap.scale.x = s
         bar(
           p,
-          m.al,
+          shy,
           s * 4.39,
           a,
           fore ? 1.38 : 0.23,
@@ -392,7 +449,7 @@ export function vehicle(root, m, ship = false) {
     box(p, m.dark, 0, 25.76, 4.545, 3.72, 0.06, 0.03)
   }
   const ring = new T.CylinderGeometry(4.515, 4.515, 0.028, 96, 1, true)
-  for (let y = 3; y < (ship ? 36 : 68); y += 1.82) mesh(p, ring, m.al, 0, y, 0)
+  for (let y = 3; y < (ship ? 36 : 68); y += 1.82) mesh(p, ring, p.shy ?? m.al, 0, y, 0)
   const pins = group(root_ === p ? root_ : p)
   for (let s of [-1, 1]) {
     // Catch pins. On the ship they sit on the flap axis, which turns to meet the arms.
@@ -404,17 +461,22 @@ export function vehicle(root, m, ship = false) {
       box(pins, m.bright, 0, 66, 5.77 * s, 1.31, 0.61, 0.52)
     }
   }
-  rigging(p, m, ship)
+  rigging(p, ship ? { ...m, al: p.shy } : m, ship)
   batch(p)
   if (p.cap) batch(p.cap)
+  if (p.foot) batch(p.foot)
+  if (ship) caughtShip(root_, p, flaps, profileOf)
   return {
     p: root_,
     hull: p,
     h,
     enginesAt,
     flaps,
+    lens: p.lens,
+    foot: p.foot,
     wear,
     chill,
+    sunlit,
     painted,
     flapSkin: p.flapSkin,
     cap: p.cap,
@@ -424,15 +486,10 @@ export function vehicle(root, m, ship = false) {
 }
 // Deck height of the arms at the ship catch in the programme.
 export const LIFT = 12
-const CATCH = 122.74 + LIFT
 export function tower(root, m, cast = false) {
-  const base = group(root, 29, 0, cast ? 0 : -3)
-  const p = cast ? group(base) : base
-  if (cast) {
-    // The programme's tower stands corner-on to the mount, with shorter arms.
-    p.rotation.y = pi / 4
-    p.scale.set(0.86, 0.955, 0.86)
-  }
+  if (cast) return finaleTower(root, m)
+  const base = group(root, 29, 0, -3)
+  const p = base
   const r = 7
   for (let s of [-1, 1]) {
     for (let q of [-1, 1]) {
@@ -472,8 +529,8 @@ export function tower(root, m, cast = false) {
   }
   box(qd, m.dark, -10, 1, 0, 20, 0.5, 4)
   batch(qd)
-  const carriage = group(base, -9, 0, cast ? 0 : 3)
-  const beam = box(carriage, m.iron, 0, -6, cast ? 0 : -3, 3.6, 13, 16)
+  const carriage = group(base, -9, 0, 3)
+  box(carriage, m.iron, 0, -6, -3, 3.6, 13, 16)
   const arms = []
   for (let s of [-1, 1]) {
     const arm = group(carriage, 0, 0, s * 5.85)
@@ -496,34 +553,6 @@ export function tower(root, m, cast = false) {
     for (let i = 0; i < 15; i++) box(arm, m.al, -2 - i * 2, -0.65, s * 1.24, 1.5, 0.19, 0.32)
     bar(arm, m.paint, -4, -8, 0, -22, -1.2, 0, 0.32, 0.32, true)
     batch(arm)
-    if (cast) {
-      dressArm(arm, m, s)
-      arm.scale.x = 0.68
-    }
-  }
-  if (cast) {
-    const end = finaleTower(base, m)
-    return {
-      body: p,
-      set(s) {
-        const perch = s.cast.id === 'nose',
-          last = s.cast.id !== 'ring' && s.cast.id !== 'drone'
-        end.group.visible = last && !perch
-        end.skin.visible = s.v > 458.5 || s.v < 60
-        end.arms.position.y = s.ship ? CATCH + 3.2 : s.v < 60 ? 131 : 132.4
-        beam.visible = !perch && !last
-        for (const arm of arms) arm.visible = !perch && !last
-        const open = armsAt(s.v),
-          caught = s.v > 406.6 && s.v < 458.5 ? 0.25 : 0
-        carriage.position.y = (s.v < 60 ? 131 : s.ship ? 122.74 : 132.74) - caught
-        qd.rotation.y = s.cast.kind === 'perch' ? 2.5 : -1.54
-        arms[0].rotation.y = -open * 0.7
-        arms[1].rotation.y = open * 0.7
-        end.arms.children.forEach(
-          (a, i) => i < 2 && (a.rotation.y = (i ? 1 : -1) * open * (s.v < 60 ? 0.95 : 0.7)),
-        )
-      },
-    }
   }
   return (s, miss) => {
     const opening =
@@ -548,7 +577,10 @@ export function pad(root, m) {
     side.lineTo(25, 0.9)
     side.lineTo(16.6, 15.5)
     side.lineTo(14, 15.5)
-    const wedge = new T.ExtrudeGeometry(side, { depth: 30, bevelEnabled: false })
+    const wedge = new T.ExtrudeGeometry(side, {
+      depth: 30,
+      bevelEnabled: false,
+    })
     wedge.translate(0, 0, -15)
     if (s < 0) wedge.rotateY(pi)
     mesh(p, wedge, m.cement)
@@ -689,7 +721,7 @@ export function rigging(p, m, ship) {
     let a = (i * tau) / 52,
       x = 4.52 * Math.sin(a),
       z = 4.52 * Math.cos(a)
-    box(p, m.dark, x, 2.7, z, 0.16, 0.3, 0.12, 0, a)
+    box(p.foot ?? p, m.dark, x, 2.7, z, 0.16, 0.3, 0.12, 0, a)
     if (i % 4 === 0) box(p, m.al, x, ship ? 19 : 59, z, 0.35, 0.53, 0.08, 0, a)
     if (!ship) {
       box(p, m.al, x, 4.46, z, 0.067, 3, 0.084, 0, a)

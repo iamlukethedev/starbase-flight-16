@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { shots, follow } from './broadcast'
-import { smooth } from './mission'
+import { lerp, smooth } from './mission'
 import * as keys from './shots'
 import { LIFT } from './models'
 import { K as rad, read } from './shots'
@@ -49,7 +49,7 @@ function level(cam, down, south) {
   cam.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z)).invert()
 }
 // Hangs the camera on a hull: the axis vanishes at (px, py) and the hull lies toward `side`.
-function mounted(cam, o, { px, py, side, gamma, height, dist }, fov) {
+export function mounted(cam, o, { px, py, side, gamma, height, dist }, fov) {
   const k = lens(fov),
     aft = V((px - 640) / k, (360 - py) / k, -1).normalize(),
     inward = across(side, aft)
@@ -68,9 +68,30 @@ function mounted(cam, o, { px, py, side, gamma, height, dist }, fov) {
     .applyQuaternion(o.quaternion)
     .add(o.position)
 }
-export const AFT = { px: 742, py: 432, side: 172, gamma: -101.5, height: 36, dist: 6.6 }
-export const FIN = { px: 297, py: 356, side: 180, gamma: 100, height: 60, dist: 4.66 }
-export const BACK = { px: 470, py: 250, side: 38, gamma: -101.5, height: 36, dist: 6.6 }
+export const AFT = {
+  px: 742,
+  py: 432,
+  side: 172,
+  gamma: -101.5,
+  height: 36,
+  dist: 6.6,
+}
+export const FIN = {
+  px: 297,
+  py: 356,
+  side: 180,
+  gamma: 100,
+  height: 60,
+  dist: 4.66,
+}
+export const BACK = {
+  px: 492,
+  py: 258,
+  side: 35,
+  gamma: 78,
+  height: 36,
+  dist: 6.6,
+}
 
 // Sets a vehicle against a long lens at a measured place, angle and size.
 function staged(cam, o, row, light, noseLength) {
@@ -161,6 +182,10 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
   booster.p.visible = v < 458.5 && !(kind === 'aft' && v < 162)
   ship.p.visible = v < 181 || v >= 458.5
   ship.hull.rotation.y = 0
+  // The long climb away from the drone is measured in the picture: the stack shrinks faster than the haze.
+  const away = shot.id === 'drone' ? read(keys.dwindle, v)[0] : 1
+  booster.p.scale.setScalar(away)
+  ship.p.scale.setScalar(away)
   booster.p.position.set(game.x + drift * 0.4, s.boosterAlt - high, game.z - drift * 0.9165)
   booster.p.quaternion.setFromAxisAngle(hinge, s.tilt * rad)
   ship.p.position.set(
@@ -170,7 +195,9 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
   )
   ship.p.quaternion.identity()
   const joined = () => {
-    ship.p.position.copy(booster.p.position).add(target.set(0, 71, 0).applyQuaternion(booster.p.quaternion))
+    ship.p.position
+      .copy(booster.p.position)
+      .add(target.set(0, 71 * away, 0).applyQuaternion(booster.p.quaternion))
     ship.p.quaternion.copy(booster.p.quaternion)
   }
   // Past the tower camera the stack climbs as measured against the fixed frame.
@@ -182,7 +209,7 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
   const lead = s.ship ? ship : booster
   if (kind === 'keys') {
     const [x, y, r] = follow(v)
-    target.set(0, 125, 0).applyQuaternion(booster.p.quaternion)
+    target.set(0, 125 * away, 0).applyQuaternion(booster.p.quaternion)
     const dx = booster.p.position.x + target.x - shot.pos[0],
       dz = booster.p.position.z + target.z - shot.pos[2],
       flat = Math.hypot(dx, dz)
@@ -248,6 +275,8 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
       100,
     )
     mounted(cam, ship.p, BACK, shot.fov)
+    // This camera rides the opposite flank, where tiles and steel swap sides.
+    ship.p.scale.x = -1
     cam.fov = shot.fov
   } else if (kind === 'tele') {
     const row = read(keys[shot.keys], v)
@@ -257,7 +286,9 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
       joined()
     } else if (s.ship) {
       staged(cam, ship.p, row, shot.light, 54)
-      ship.hull.rotation.y = shot.spin ?? (shot.keys === 'shipTele' ? read(keys.roll, v)[0] : Math.PI + 0.3)
+      ship.hull.rotation.y =
+        shot.spin ??
+        (shot.keys === 'shipTele' ? read(keys.roll, v)[0] : lerp(Math.PI + 0.3, 2.98, smooth(553.4, 557, v)))
     } else staged(cam, booster.p, row, shot.light, 0)
     if (shot.keys === 'fallTele') {
       // Sunlit side: up in the picture and a little toward the lens.
@@ -277,7 +308,7 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
     const pitch = Math.atan((H - 360) / k),
       rise = Math.atan((360 - YY) / k) + pitch
     // The perch stays put over the flats; only its height and heading change.
-    const bearing = (v > 418.65 && v < 440 ? 93 : late ? 112 : 49) * rad
+    const bearing = (v >= 418.65 && v < 440 ? 93 : late ? 112 : 49) * rad
     const y = HEAD.y - Math.tan(rise) * shot.away
     const yaw = bearing - Math.atan(((X - 640) / k) * Math.cos(pitch))
     aimCamera(
@@ -297,7 +328,13 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
   // Both catches: the vehicle flies the approach seen in the picture.
   if (v >= 395.5 && !['tele', 'fins', 'shipaft'].includes(kind)) {
     const home = s.ship
-    const [h, side, tip] = read(home ? keys.homecoming : keys.inbound, v)
+    let [h, side, tip] = read(
+      home ? (s.cast.id === 'ground' ? keys.underTower : keys.homecoming) : keys.inbound,
+      v,
+    )
+    if (s.cast.id === 'flats') h += read(keys.sinking, v)[0]
+    // The perch's second look has the booster a little to the right of the first.
+    if (!home && kind === 'perch' && v >= 451.28) side += 10.5
     right.set(1, 0, 0).applyQuaternion(cam.quaternion)
     right.y = 0
     right.normalize()
@@ -307,7 +344,13 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
       .addScaledVector(right, side)
     forward.set(right.z, 0, -right.x)
     lead.p.quaternion.setFromAxisAngle(forward, -tip * rad)
-    ship.hull.rotation.y = home ? 1.12 : Math.PI / 2 + 0.38
+    // Once caught, the ship shows its flaps on the tower's side only.
+    const turned = s.cast.id === 'ground' ? -1.31 : v < 589.57 ? 1.25 : v < 605.45 ? 2.3 : 5.45
+    ship.hull.rotation.y = home ? turned : Math.PI / 2 + 0.38
+    // The lens under the tower draws the barrel a little short.
+    if (home)
+      ship.hull.scale.y =
+        s.cast.id === 'ground' ? 0.91 : s.cast.id === 'flats' ? lerp(1.01, 1.1, smooth(579, 586, v)) : 1
   }
   shake(cam, s, kind)
   cam.updateProjectionMatrix()

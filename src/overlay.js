@@ -36,8 +36,8 @@ const BOOSTER_LEVEL = table('0 .96|17 .96|32 .94|50 .83|68 .66|100 .48|130 .28|1
 const SHIP_LEVEL = table('157 1|245 .75|314 .55|389 .25|411 .15|451 .05|553 .04|571 .02')
 // v, screen tilt from vertical (deg, + = nose right), foreshortening yaw
 const STACK_ATT = table(`
-0 0 0|17 0 0|33 3 0|42 8 0|50 13 0|68 26 0|90 38 0|100 43 0|130 49 0|155 55 0|158 50 0|162 -5 0|164.5 -53 0|
-170 -78 0|175 -84 0|182 -90 0|188 -92 0|207 -95 0`)
+0 0 0|17 0 0|33 3 0|42 8 0|50 13 0|68 26 0|90 38 0|100 43 0|130 49 0|155 55 0|158 50 0|162 2 0|163 -14 0|165 -52 0|167 -90 0|
+170 -98 0|175 -98 0|182 -95 0|188 -92 0|207 -95 0`)
 const SHIP_ATT = table(`
 418 58 10|440 63 10|459 78 0|480 76 0|494 65 0|506 62 0|510 55 0|514 20 55|518 -40 40|522 -62 15|550 -68 10|
 553 -75 10|555 70 60|556 20 40|558 -20 20|561 -30 10|564 -5 0|566 0 0`)
@@ -99,10 +99,64 @@ function clockAt(v) {
   if (v < 16.8) {
     sign = '-'
     s = Math.max(0, Math.floor(16 - v))
-  } else if (v < 441) s = Math.max(0, Math.floor(v - 16.55))
-  else s = Math.floor(v) + 80512
+  } else if (v < 441) s = Math.max(0, Math.floor(v - 16.49))
+  else s = Math.floor(v + 80512.7)
   return { sign, text: `${pad(Math.floor(s / 3600))}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` }
 }
+
+// When the instruments make way for the small clock in the corner.
+const CHIP = 577.15
+// The viewer count beside the LIVE mark, as the programme showed it.
+const VIEWS = [
+  [0, '537.4K'],
+  [15, '541.4K'],
+  [32, '541.5K'],
+  [46, '547.7K'],
+  [60, '550.7K'],
+  [74, '554K'],
+  [90, '557.2K'],
+  [106, '560.2K'],
+  [120, '563.0K'],
+  [136, '566.2K'],
+  [150, '569.2K'],
+  [162, '571.0K'],
+  [178, '574.5K'],
+  [194, '577K'],
+  [212, '579.8K'],
+  [226, '582.2K'],
+  [240, '584.7K'],
+  [262, '587.4K'],
+  [282, '592.7K'],
+  [300, '595.3K'],
+  [316, '597.9K'],
+  [332, '600.5K'],
+  [346, '602.8K'],
+  [360, '605.2K'],
+  [376, '607.9K'],
+  [392, '610.2K'],
+  [406, '612.1K'],
+  [420, '615K'],
+  [441, '618.3K'],
+  [459, '4.1M'],
+]
+function views(v) {
+  let out = VIEWS[0][1]
+  for (const [from, count] of VIEWS) if (v >= from) out = count
+  return out
+}
+// From the way home on the programme carries captions: our own radio calls, as they are heard.
+const CALLS = [
+  [407.4, 'Booster caught!'],
+  [462.4, 'Ship on a nominal trajectory.'],
+  [512.4, 'Ship is transonic.'],
+  [553.3, 'Landing burn.'],
+  [555.5, 'Flip maneuver.'],
+  [572.4, 'Ship caught!'],
+]
+const said = (v) =>
+  CALLS.filter(([from]) => v >= from)
+    .map(([, line]) => line)
+    .join(' ')
 
 /**
  * Overlay state for video time v (seconds, 0..620). `live` may override speed (km/h), altitude (km)
@@ -121,7 +175,7 @@ export function overlayState(v, live = {}) {
   const altG = (value, who) => ({
     type: 'altitude',
     value: pick(value, 'altitude', who),
-    max: who === 'ship' ? 210 : who === 'booster' ? 95 : 110,
+    max: who === 'booster' ? 95 : 210,
   })
   const eng33 = () => ({
     type: 'engines33',
@@ -177,7 +231,10 @@ export function overlayState(v, live = {}) {
       events: v >= 411 ? [] : EVENTS,
       mode: returning ? 'return' : 'launch',
     },
-    corner: v >= 589.5,
+    corner: v >= CHIP,
+    fade: v < CHIP ? clamp((CHIP - v) / 0.25) : clamp((v - CHIP - 0.35) / 0.75),
+    views: views(v),
+    said: v < 459 ? '' : said(v),
     visible: true,
     gaugesIn: clamp((v - 7) / 0.8),
   }
@@ -367,8 +424,8 @@ function arcGauge(g, level) {
   const sweep = 240 * RAD
   const end = start + sweep * clamp(level)
   g.lineCap = 'butt'
-  g.lineWidth = 4.6
-  g.strokeStyle = white(0.24)
+  g.lineWidth = 4.1
+  g.strokeStyle = white(0.27)
   g.beginPath()
   g.arc(0, 0, R, end, start + sweep)
   g.stroke()
@@ -477,8 +534,8 @@ function drawReadout(g, o, name, unit, value) {
 // ---- attitude indicator
 
 function drawAttitude(g, o) {
-  circle(g, 0, 0, 67.5, null, white(0.23), 1.5)
-  g.strokeStyle = white(0.23)
+  circle(g, 0, 0, 67.5, null, white(0.19), 1.5)
+  g.strokeStyle = white(0.17)
   g.lineWidth = 1.4
   g.beginPath()
   g.ellipse(0, 1, 67, 28.5, 0, 0, Math.PI * 2)
@@ -495,7 +552,7 @@ function drawVehicle(g, o) {
   const { vehicle = 'stack', pitch = 0, yaw = 0, roll = 0 } = o
   const squash = Math.max(0.3, Math.cos(yaw * RAD))
   const len = vehicle === 'stack' ? 112 : vehicle === 'booster' ? 88 : 80
-  const wid = vehicle === 'ship' ? 13 : 10.5
+  const wid = vehicle === 'ship' ? 13 : 9.6
   g.save()
   g.rotate(pitch * RAD)
   g.scale(1, squash)
@@ -526,7 +583,7 @@ function drawVehicle(g, o) {
   }
   const flap = (y, h, side, fill) => {
     const s = side * (wid / 2)
-    const out = side * (2 + 3.5 * Math.abs(Math.cos(roll * RAD)))
+    const out = side * (vehicle === 'stack' ? 1.6 : 2 + 3.5 * Math.abs(Math.cos(roll * RAD)))
     poly(
       g,
       [
@@ -540,11 +597,17 @@ function drawVehicle(g, o) {
   }
   if (vehicle !== 'booster') {
     const split = vehicle === 'stack' ? top + len * 0.42 : bot
-    const fill = shade(vehicle === 'stack' ? 0.06 : lit)
+    const fill = shade(vehicle === 'stack' ? 0.42 : Math.min(1, lit * 1.12))
     body(top, split, fill, true)
     for (const s of [-1, 1]) {
       flap(top + 8, 11, s, fill)
       flap(split - 17, 16, s, fill)
+    }
+    if (vehicle === 'ship') {
+      g.fillStyle = 'rgba(14,14,16,.8)'
+      g.fillRect(wid * 0.2, top + 15, wid * 0.3, len - 17)
+      g.fillRect(-wid * 0.12, top + 11, wid * 0.3, 7)
+      g.fillRect(-wid / 2, bot - 21, wid * 0.8, 2)
     }
   }
   if (vehicle !== 'ship') {
@@ -580,6 +643,19 @@ function drawArms(g, o) {
   g.beginPath()
   g.arc(0, 0, 69, 0, Math.PI * 2)
   g.clip()
+  const foot = g.createLinearGradient(0, 22, 0, 52)
+  foot.addColorStop(0, 'rgba(88,90,93,.85)')
+  foot.addColorStop(1, 'rgba(58,60,63,.25)')
+  poly(
+    g,
+    [
+      [-7, 21],
+      [7, 21],
+      [20, 56],
+      [-20, 56],
+    ],
+    foot,
+  )
   g.globalAlpha *= 1 - 0.3 * open // the open arms read darker
   for (const side of [-1, 1]) {
     const gr = g.createLinearGradient(0, -55, 0, 40)
@@ -779,10 +855,12 @@ function drawTimeline(g, tl) {
   line(0, 548, 0)
   if (bend > 0.01) {
     g.lineWidth = 1.2
-    g.strokeStyle = fade(430, 960, 0.2 * bend)
+    g.setLineDash([3.4, 1.8])
+    g.strokeStyle = fade(430, 960, 0.32 * bend)
     line(-548, 0, 31)
-    g.strokeStyle = fade(1490, 960, 0.2 * bend)
+    g.strokeStyle = fade(1490, 960, 0.32 * bend)
     line(0, 548, 31)
+    g.setLineDash([])
   }
   g.fillStyle = '#fff'
   g.fillRect(958.6, y0 - 7.5, 2.4, 15)
@@ -800,8 +878,8 @@ function drawTimeline(g, tl) {
     if (passed) {
       circle(g, x, y, 6.6, 'rgba(16,17,19,.9)', white(0.92), 1.8)
       circle(g, x, y, 2.2, '#fff')
-    } else circle(g, x, y, 6.6, 'rgba(34,35,38,.85)', white(0.3), 1.3)
-    const bright = d < 75 ? 1 : passed ? 0.8 : 0.55
+    } else circle(g, x, y, 6.6, 'rgba(24,25,28,.36)', white(0.17), 1.2)
+    const bright = i === last + 1 ? 1 : i === last ? 0.86 : passed ? 0.5 : 0.66
     // labels drop off once an event is two behind, or far ahead
     if (passed ? d < 300 || (i >= last - 1 && d < 430) : d < 380) {
       g.save()
@@ -846,7 +924,24 @@ function drawClock(g, clock) {
 
 const CAPTION = 'STARSHIP FLIGHT 16'
 
+// The soft dark the small clock stands in: from the corner to about 870 along and 250 down.
+function drawDusk(g) {
+  const long = (y) => {
+    const gr = g.createLinearGradient(0, 0, 870, 0)
+    for (let i = 0; i <= 8; i++) {
+      const x = i / 8
+      gr.addColorStop(x, `rgba(0,0,0,${0.58 * (1 - x ** 1.5) * (1 - y / 255) ** 1.8})`)
+    }
+    return gr
+  }
+  for (let y = 0; y < 255; y += 3) {
+    g.fillStyle = long(y)
+    g.fillRect(0, y, 870, 3)
+  }
+}
+
 function drawCorner(g) {
+  drawDusk(g)
   g.beginPath()
   g.moveTo(0, 60)
   g.lineTo(308, 60)
@@ -855,7 +950,7 @@ function drawCorner(g) {
   g.quadraticCurveTo(254, 118.5, 250, 118.5)
   g.lineTo(0, 118.5)
   g.closePath()
-  g.fillStyle = 'rgba(32,34,39,.78)'
+  g.fillStyle = 'rgba(0,0,0,.66)'
   g.fill()
   g.lineCap = 'square'
   g.lineJoin = 'miter'
@@ -882,7 +977,51 @@ function drawCornerText(g, clock) {
       x += 21.6
     }
   }
-  text(g, CAPTION, 42.5, 138, 10, 1.6, white(0.42), 158, 'left')
+  text(g, CAPTION, 42.5, 138, 10, 1.6, white(0.68), 158, 'left')
+}
+
+// ---- LIVE mark and captions
+
+const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif"
+function drawLive(g, count) {
+  g.font = `500 14.5px ${SANS}`
+  g.textBaseline = 'middle'
+  const words = `${count} views`,
+    wide = g.measureText(words).width + 17
+  g.fillStyle = 'rgba(8,8,10,.86)'
+  g.beginPath()
+  g.roundRect(52, 1047, wide + 3, 21, [0, 5, 5, 0])
+  g.fill()
+  g.fillStyle = '#d8377a'
+  g.beginPath()
+  g.roundRect(12, 1047, 43, 21, [5, 0, 0, 5])
+  g.fill()
+  g.fillStyle = 'rgba(255,255,255,.94)'
+  g.fillText(words, 63, 1058)
+  g.font = `700 13px ${SANS}`
+  g.textAlign = 'center'
+  g.fillText('LIVE', 33.5, 1058)
+  g.textAlign = 'left'
+}
+
+function drawSaid(g, words) {
+  g.fillStyle = 'rgba(0,0,0,.8)'
+  g.beginPath()
+  g.roundRect(686, 943, 548, 109, 4)
+  g.fill()
+  g.strokeStyle = white(0.13)
+  g.lineWidth = 1
+  g.stroke()
+  g.font = `400 17px ${SANS}`
+  g.textBaseline = 'middle'
+  g.fillStyle = 'rgba(255,255,255,.95)'
+  const rows = ['']
+  for (const word of words.split(' ')) {
+    const next = `${rows.at(-1)} ${word}`.trim()
+    if (g.measureText(next).width > 500) rows.push(word)
+    else rows[rows.length - 1] = next
+  }
+  rows.slice(-2).forEach((row, i) => g.fillText(row, 710, 985 + i * 24.5))
 }
 
 // ---------------------------------------------------------------- component
@@ -931,8 +1070,9 @@ export class Overlay {
     }
     this.back = canvas()
     this.front = canvas()
+    this.foot = canvas()
     this.root = root
-    this.keys = { back: '', front: '' }
+    this.keys = { back: '', front: '', foot: '' }
     this.state = null
     this.w = 0
     this.h = 0
@@ -961,7 +1101,7 @@ export class Overlay {
     this.h = h
     this.dpr = dpr
     this.compact = w < 900 && w < h * 1.1
-    this.keys.back = this.keys.front = ''
+    this.keys.back = this.keys.front = this.keys.foot = ''
     if (this.state) this.update(this.state)
   }
 
@@ -969,7 +1109,7 @@ export class Overlay {
   _fit(corner) {
     const { w, dpr, compact } = this
     const s = compact ? w / 640 : w / W
-    const height = corner ? 160 * (compact ? w / 700 : s) : compact ? 330 * s : (H - TOP) * s
+    const height = corner ? 255 * (compact ? w / 700 : s) : compact ? 330 * s : (H - TOP) * s
     for (const c of [this.back, this.front]) {
       c.width = Math.round(w * dpr)
       c.height = Math.round(height * dpr)
@@ -1006,10 +1146,33 @@ export class Overlay {
       this.keys.back = backKey
       if (mode !== 'off') this._drawBack(mode, k)
     }
+    this.back.style.opacity = this.front.style.opacity = o.fade ?? 1
+    this._drawFoot(o, show && !this.compact)
     if (frontKey !== this.keys.front) {
       this.keys.front = frontKey
       if (mode !== 'off') this._drawFront(o, mode, k)
     }
+  }
+
+  _drawFoot(o, show) {
+    const key = show && o.views ? `${o.views}|${o.said}` : ''
+    if (key === this.keys.foot) return
+    this.keys.foot = key
+    const c = this.foot,
+      s = this.w / W,
+      height = 150 * s
+    c.hidden = !key
+    c.style.display = key ? 'block' : 'none'
+    if (!key) return
+    c.width = Math.round(this.w * this.dpr)
+    c.height = Math.round(height * this.dpr)
+    c.style.width = `${this.w}px`
+    c.style.height = `${height}px`
+    c.style.bottom = '0'
+    const g = this._context(c)
+    this._place(g, s, 0, height, 0, H)
+    if (o.said) drawSaid(g, o.said)
+    drawLive(g, o.views)
   }
 
   _context(canvas) {

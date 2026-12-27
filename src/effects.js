@@ -12,16 +12,17 @@ const attached = `
 const segment = `
  varying vec3 at;
  uniform vec3 origin,low,top,sunLocal;
- uniform float clock;
+ uniform float clock,shrink;
  bool span(out vec3 ray,out float begin,out float end){
   ray=normalize(at-origin);
   vec3 a=(low-origin)/ray,b=(top-origin)/ray,n=min(a,b),f=max(a,b);
   begin=max(0.,max(n.x,max(n.y,n.z)));
-  end=min(length(reach(gl_FragCoord.xy/size)),min(f.x,min(f.y,f.z)));
+  end=min(length(reach(gl_FragCoord.xy/size))*shrink,min(f.x,min(f.y,f.z)));
   return begin<end;
  }`
 const exhaust = `
- uniform float calm,count,high,len,power,frost,merged,tall,lick,pale,rag,chill;
+ uniform float calm,count,high,len,power,frost,merged,tall,lick,pale,rag,chill,verdant,dusk,broad,coat;
+ uniform vec3 heartC;
  uniform vec3 jets[3];
  vec4 flame(vec3 p){
   float s=-p.y;
@@ -32,7 +33,7 @@ const exhaust = `
   // Two noise scales advect down the plume; the slower one bends the column.
   float run=clock*2.7;
   vec3 warp=vec3(texture(field,vec3(p.x*.021+.3,p.y*.013+run*.42,.2)).r,0.,texture(field,vec3(p.z*.021+.7,p.y*.013+run*.40,.6)).r)-vec3(.5,0.,.5);
-  p.xz+=warp.xz*min(11.,s*.115)*thin*mix(1.,.22,chill);
+  p.xz+=warp.xz*min(11.,s*.115)*thin*mix(1.,.22,chill)*(1.-.8*max(verdant,dusk));
   float n=texture(field,vec3(p.x*.062,p.y*.021+run,p.z*.062)).r;
   float g=texture(field,vec3(p.x*.17,p.y*.047+run*2.1,p.z*.17+.4)).g;
   float rough=(n-.5)*1.15+(g-.5)*.55;
@@ -42,14 +43,15 @@ const exhaust = `
    for(int i=0;i<3;i++){
     if(float(i)>=count)break;
     vec2 c=jets[i].xz*mix(1.,.45,smoothstep(8.,46.,s));
-    float R=mix(.60+.028*s+.0006*s*s,.9+.40*s,high);
+    float R=mix((.60+.028*s+.0006*s*s)*broad,.9+.40*s,high);
     float r=length(p.xz-c)/R;
     float body=smoothstep(1.,.12,r+rough*(.22+2.1*smoothstep(4.,34.,s))*thin);
     float cell=.5+.5*cos(s*2.05+r*1.1);
-    float shock=pow(cell,3.)*exp(-s*.085)*smoothstep(.75,.0,r)*thin;
+    float shock=pow(cell,3.)*exp(-s*.085)*smoothstep(.75,.0,r)*thin*mix(1.,.3,step(.9,chill));
     float core=exp(-r*r*7.)*exp(-s*.055);
     vec3 cool=mix(vec3(.50,.45,1.30),vec3(1.05,.40,.52),smoothstep(12.,44.,s)*(.62+.5*n));
-    cool=mix(cool,vec3(.44,.62,.98),chill);
+    cool=mix(cool,mix(vec3(.62,.50,1.15),vec3(.44,.62,.98),step(.9,chill)),chill);
+    cool=mix(cool,vec3(1.05,.62,.80),smoothstep(1.4,1.6,broad)*.85);
     vec3 e=cool*body*(.30+.55*smoothstep(.32,.8,n));
     e+=vec3(1.25,1.12,1.75)*(core*.8+shock*1.5);
     e+=vec3(2.6,1.35,.7)*exp(-s*1.5)*smoothstep(1.1,.3,r);
@@ -58,7 +60,7 @@ const exhaust = `
    }
    glow*=.40;
   }else{
-   float R=mix(merged+.030*s+.0005*s*s,merged+.46*s,high);
+   float R=mix(merged+(.030*s+.0005*s*s)*broad,merged+.46*s,high);
    float r=length(p.xz)/(R*mix(1.,.66,rag));
    float edge=r+rough*mix(.12+.75*smoothstep(6.,75.,s),.35+1.5*smoothstep(3.,40.,s),rag)*thin;
    float body=smoothstep(1.,.45,edge);
@@ -67,12 +69,31 @@ const exhaust = `
    vec3 warm=mix(vec3(3.5,1.42,.36),vec3(1.25,.33,.20),smoothstep(4.,52.,s));
    // Individual engines still read as streaks close to the skirt.
    float rays=pow(.5+.5*cos(atan(p.x,p.z)*20.),2.)*smoothstep(.45,.95,r)*exp(-s*.11)*thin;
-   warm=mix(warm,mix(vec3(1.5,.80,.80),vec3(.95,.36,.26),smoothstep(10.,70.,s)),pale);
+   warm=mix(warm,mix(vec3(1.35,.55,.52),vec3(.95,.34,.30),smoothstep(10.,70.,s)),pale);
    warm=mix(warm,vec3(.46,.50,.98),high*.86);
    vec3 e=warm*body*(.24+.62*smoothstep(.25,.85,n))*(.55+.45*g);
-   e+=vec3(3.9,2.75,1.6)*core*(.55+.60*cell)*(1.+.9*rays)*mix(1.,.45,high);
+   e+=mix(vec3(3.9,2.75,1.6),vec3(2.5,1.05,.82),pale)*core*(.55+.60*cell)*(1.+.9*rays)*mix(1.,.45,high);
    glow=e*pow(1.-f,1.35)*mix(1.,1./(1.+.032*s*s*.12+.14*s),high)*.165*(1.+.9*rays);
    smoke=body*.018*thin*smoothstep(3.,20.,s);
+   if(verdant>.01){
+    // Throttled right down and burning copper: a pale green heart in a violet-grey sheath.
+    float W=2.9+.068*s,q=length(p.xz)/W,fade=smoothstep(1.,.55,f);
+    float curl=smoothstep(8.,46.,s);
+    // Eddies as deep as they are long, so the far end curls instead of streaking.
+    vec3 e3=vec3(p.x,p.y+clock*46.,p.z);
+    float n3=texture(field,e3*.052).r,g3=texture(field,e3*.15).g;
+    float torn=(mix(n,n3,curl)-.5)*(.6+1.5*curl)+(mix(g,g3,curl)-.5)*(.3+1.0*curl);
+    float sheath=smoothstep(1.25,.45,q+torn*.8);
+    float heart=smoothstep(.62,.10,q*mix(1.35,.80,curl)+torn*.62)*smoothstep(-2.,5.,s);
+    vec3 c=vec3(.38,.31,.48)*sheath*.30*exp(-s*.012)+heartC*mix(vec3(1.),vec3(.75,1.,1.25),curl)*heart*mix(.62,.50,curl)*(.30+1.3*mix(n,n3,curl));
+    glow=mix(glow,c*fade*.085,verdant);smoke=mix(smoke,(sheath*.022+heart*.035)*fade,verdant);
+   }
+   if(dusk>.01){
+    // Seen side on in thin air: one broad, even, dusky band.
+    float q=length(p.xz)/(6.2+.055*s);
+    glow=mix(glow,vec3(.26,.085,.135)*smoothstep(1.,.62,q+(n-.5)*.42+(g-.5)*.16)*(.7+.6*n)*smoothstep(1.,.8,f)*.0026,dusk);
+    smoke*=1.-dusk;
+   }
   }
   vec4 lit=vec4(glow,smoke)*power;
   if(lick>.01){
@@ -85,7 +106,21 @@ const exhaust = `
   }
   return lit;
  }
+ float jacket(vec3 p){
+  // Under way the whole booster wears one unbroken sleeve of streaming frost, ragged where the sun rakes it.
+  float drop=88.-p.y;
+  if(drop<0.||p.y<-9.)return 0.;
+  float r=length(p.xz),lit=dot(p.xz/max(r,.1),normalize(sunLocal.xz+1e-4));
+  float thick=.35+1.25*smoothstep(12.,84.,drop);
+  float n=texture(field,vec3(p.x*.095,p.y*.030+clock*.85,p.z*.095)).r;
+  float g=texture(field,vec3(p.x*.27,p.y*.13+clock*2.1,p.z*.27)).g;
+  float shell=1.-(r-4.55-.35*smoothstep(20.,60.,drop))/thick+(n-.5)*1.7+(g-.5)*1.5;
+  // Over the ship only its sunward side sheds; from the ring down the sleeve closes.
+  float reach=mix(smoothstep(.25,.85,lit+(n-.5)),1.,smoothstep(16.,30.,drop+n*8.));
+  return smoothstep(.25,.85,shell)*reach*smoothstep(0.,10.,drop)*smoothstep(-5.,3.,p.y)*5.5*coat;
+ }
  float ice(vec3 p){
+  if(coat>.01)return jacket(p);
   // Shed frost and boiloff hug the tank and stream into the wake.
   float drop=tall-p.y;
   if(drop<0.||frost<.01)return 0.;
@@ -118,8 +153,8 @@ const exhaust = `
    vec3 lum=vec3(0.);
    if(d>.003){
     float occ=ice(p+sunLocal*1.1)+ice(p+sunLocal*2.6);
-    lum=vec3(1.18,1.11,1.0)*exp(-occ*.95)*(.72+.12*hg(mu,.4))+vec3(.16,.21,.28);
-    lum+=vec3(1.6,.60,.18)*exp(-max(0.,p.y+3.)*.12)*step(1.,count);
+    lum=vec3(1.18,1.11,1.0)*exp(-occ*.95)*(.72+.12*hg(mu,.4))+mix(vec3(.16,.21,.28),vec3(.075,.105,.135),coat);
+    lum+=mix(vec3(1.6,.60,.18),vec3(1.0,.40,.34),coat)*exp(-max(0.,p.y+3.)*.12)*step(1.,count)*(1.-.8*coat);
    }
    float k=d*.42+e.a;
    float alpha=1.-exp(-k*ds);
@@ -264,6 +299,7 @@ function volume(vol, fragmentShader, extra, steps) {
   const u = {
     ...vol.uniforms,
     clock: { value: 0 },
+    shrink: { value: 1 },
     origin: { value: new T.Vector3() },
     low: { value: new T.Vector3() },
     top: { value: new T.Vector3() },
@@ -297,11 +333,17 @@ ${attached.replace('at=position;', 'at=mix(low,top,position+.5);').replace('vec4
       u.origin.value.copy(vol.uniforms.eye.value).applyMatrix4(inverse)
       u.sunLocal.value.copy(vol.uniforms.sun.value).transformDirection(inverse)
       u.clock.value = clock % 4096
+      // Scene depth is in metres; the march runs in the parent's own units.
+      u.shrink.value = 1 / parent.scale.y
     },
   }
 }
 const burn = table(
   '381 0|382.45 0|382.6 1.5|383 .8|383.6 .6|383.9 1.5|385 1.4|385.8 .6|386.5 .3|387.6 .22|387.7 1|396 1',
+)
+// The landing burn changes colour by the second as the engines throttle down.
+const heart = table(
+  '382.6 1.5 .55 .45|383 1.7 .55 .42|383.7 5 2.7 .7|384.2 5 3 .9|385 1.9 1.65 .5|385.6 .8 1.15 .3|386.2 .5 1.05 .25|386.7 .75 .85 .6|387.2 .75 .7 .8|388 .5 .42 .6',
 )
 function engineFire(v, ship, vol, compact) {
   const val = (value) => ({ value })
@@ -325,13 +367,25 @@ function engineFire(v, ship, vol, compact) {
       pale: val(0),
       chill: val(0),
       rag: val(0),
+      verdant: val(0),
+      dusk: val(0),
+      broad: val(1),
+      coat: val(0),
+      heartC: val(new T.Vector3()),
       jets: val(jets),
     },
     compact ? 26 : 56,
   )
   const light = new T.PointLight(0xffa066, 0, 150, 1.6)
-  light.position.y = -5
-  v.p.add(light)
+  // It hangs in the scene, not under its vehicle: a hidden vehicle would take its lamp out of the count,
+  // and every material in the scene would be built again at that cut. It only goes dark instead.
+  let power = 0
+  const hung = new T.Matrix4().makeTranslation(0, -5, 0)
+  light.updateMatrixWorld = () => {
+    light.matrixWorld.multiplyMatrices(v.p.matrixWorld, hung)
+    light.intensity = v.p.visible ? power : 0
+  }
+  v.p.parent.add(light)
   // Nozzles glow while an engine runs.
   const disc = new T.InstancedMesh(
     new T.CircleGeometry(0.9, 20).rotateX(Math.PI / 2),
@@ -359,7 +413,8 @@ function engineFire(v, ship, vol, compact) {
     if (want === 0 && level < 0.02) level = held = 0
     // Only the two catches end low enough for the leftover propellant to burn in air.
     if (dt < 0 || dt > 0.6) flare = 0
-    if (want === 0 && level > 0.5 && s.alt < 400 && s.t > 60) flare = 1
+    // On the catch the last flame dies inside the steam.
+    if (want === 0 && level > 0.5 && s.alt < 400 && s.t > 60 && s.cast?.id !== 'catch') flare = 1
     flare = Math.max(0, flare - Math.max(0, dt) * 0.62)
     fire.u.lick.value = flare
     const n = held || (flare > 0 ? 1 : 0)
@@ -367,38 +422,66 @@ function engineFire(v, ship, vol, compact) {
     const on = s.t < 0 ? smooth(-2, -0.4, s.t) : 1
     const merged = n > 5
     const u = fire.u
-    fire.o.visible = n > 0 || frost > 0.01
+    // The long lenses on the booster draw this stream themselves.
+    fire.o.visible = (n > 0 || frost > 0.01) && !['stack', 'booster', 'burnTele'].includes(s.cast?.keys)
     disc.visible = held > 0 && level > 0.3
     disc.count = n
     u.count.value = n
     u.high.value = high
     u.pale.value = s.cast ? 0.85 * smooth(22, 27, s.v) : 0
-    u.chill.value = s.cast?.id === 'catch' ? 1 : 0
+    u.chill.value = s.cast?.id === 'catch' ? 1 : s.cast?.id === 'ground' ? 0.8 : 0
     u.rag.value = s.cast && s.v > 380 ? 1 : 0
-    u.merged.value = merged ? (n > 20 ? 4.3 : n > 9 ? 2.75 : 3.4) : 0
+    const close = s.cast?.keys === 'burnTele',
+      climb = s.cast?.keys === 'stack'
+    u.verdant.value = close ? smooth(382.5, 382.8, s.v) * smooth(388.4, 387.8, s.v) : 0
+    if (close) u.heartC.value.set(...[1, 2, 3].map((j) => curve(heart, s.v, j)))
+    u.dusk.value = climb ? 1 : 0
+    // Around 401 the catch camera sees the landing flame at its longest, broad and pinkish.
+    const gust = s.cast?.id === 'catch' ? smooth(398.6, 400.4, s.v) * smooth(404.6, 401.8, s.v) : 0
+    u.broad.value =
+      s.cast?.id === 'flip'
+        ? 2.1
+        : s.cast?.id === 'catch'
+          ? 1.4 + 0.22 * gust
+          : s.cast?.id === 'drone'
+            ? 1 - 0.75 * smooth(34, 39, s.v)
+            : 1
+    // A long lens stopped down for daylight sees the lit bells as plain gold discs.
+    if (close || climb) disc.material.color.setRGB(1.25, 0.92, 0.46)
+    else disc.material.color.setRGB(5.2, 3.5, 2.5)
+    disc.position.y = close || climb ? -0.2 : 0
+    u.merged.value = merged ? (n > 20 ? (s.cast?.id === 'drone' ? 5.8 : 4.3) : n > 9 ? 2.75 : 3.4) : 0
     const flicker = 1 + 0.05 * Math.sin(clock * 47) + 0.03 * Math.sin(clock * 91)
     // The long lenses stop right down, so the plume all but vanishes against the sky.
     const seen = !s.cast
       ? 1
-      : s.cast.keys === 'stack'
-        ? 0.05
+      : climb
+        ? 1
         : s.v > 162 && s.v < 175
           ? 0.3
           : s.cast.keys === 'burnTele'
-            ? curve(burn, s.v)
+            ? lerp(curve(burn, s.v), 1, u.verdant.value)
             : s.cast.id === 'catch'
-              ? smooth(405.6, 405, s.v)
+              ? 0.45 * smooth(405.6, 405, s.v)
               : s.cast.id === 'ground'
-                ? smooth(569.5, 569, s.v)
+                ? smooth(568.7, 567.9, s.v)
                 : s.cast.id === 'drone'
-                  ? 1 - 0.55 * smooth(27, 31, s.v)
+                  ? (1 - 0.8 * smooth(26, 31, s.v)) *
+                    (1 + 1.4 * smooth(34, 36, s.v) + 5 * smooth(36.5, 40, s.v))
                   : 1
     u.power.value =
       (s.cast?.id === 'aft' && s.v < 162 ? 0 : seen) *
       (n > 0 ? on * flicker * (1 + trim * 0.16) * (n > 3 && !merged ? 1.25 : 1) * level : 0)
     const len =
-      (s.cast?.id === 'ground' ? 27 : lerp(n > 20 ? 118 : n > 9 ? 84 : n > 3 ? 68 : 58, 190, high)) *
+      (s.cast?.id === 'ground'
+        ? lerp(46, 27, clamp((s.v - 563) / 4))
+        : s.cast?.id === 'flip'
+          ? 30
+          : s.cast?.id === 'catch' && s.v < 432
+            ? 40 + 24 * gust
+            : lerp(n > 20 ? 118 : n > 9 ? 84 : n > 3 ? 68 : 58, 190, high)) *
       (1 + trim * 0.14) *
+      (climb ? 1.5 : 1) *
       (s.cast?.id === 'drone' ? 1 + 0.8 * smooth(33, 41, s.v) : 1)
     u.len.value = len
     u.frost.value = frost
@@ -406,20 +489,22 @@ function engineFire(v, ship, vol, compact) {
     const calm = (u.calm.value = smooth(6, 0, s.t))
     const wide = merged ? lerp(13 + len * 0.09, 95, high) : lerp(13, 78, high)
     u.low.value.set(-wide, n > 0 ? -len : -36, -wide)
-    u.top.value.set(wide, frost > 0.01 ? 67 : 0, wide)
+    u.coat.value = s.cast?.id === 'drone' ? 1 : 0
+    u.top.value.set(wide, frost > 0.01 ? (u.coat.value ? 88 : 67) : 0, wide)
     if (frost > 0.01) {
       u.low.value.x = u.low.value.z = -Math.max(9 + 5 * calm, n ? wide : 9)
       u.top.value.x = u.top.value.z = Math.max(9 + 5 * calm, n ? wide : 9)
     }
     light.color.setHex(merged ? 0xff9a55 : 0xffd9c8)
-    light.intensity =
+    power =
       n > 0
         ? (merged ? Math.min(15000, 430 * n) : 150 * n) *
           on *
           flicker *
           level *
           (s.cast && s.v > 43 ? (s.cast.id === 'aft' ? 0 : 0.12) : 1) *
-          (seen < 0.1 ? 0.12 : 1)
+          (seen < 0.1 ? 0.12 : 1) *
+          (close || climb ? 0.004 : s.cast?.id === 'drone' ? 0.12 : 1)
         : 0
     if (fire.o.visible) fire.place(v.p, clock)
   }
@@ -499,7 +584,8 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
     const lamp = smooth(112.5, 114, s.t) * smooth(133, 131, s.t)
     m.bay.color.setRGB(0.03 + 1.5 * lamp, 0.035 + 1.18 * lamp, 0.045 + 0.78 * lamp)
     const heat = smooth(140.5, 146, s.t) * smooth(159, 152, s.t)
-    entry.o.visible = heat > 0.003
+    // The painted view home already holds its own light, and has no hull to stop this one.
+    entry.o.visible = heat > 0.003 && s.cast?.kind !== 'shipaft' && s.cast?.keys !== 'shipTele'
     entry.u.heat.value = heat
     entry.u.cool.value = smooth(146, 153, s.t)
     if (entry.o.visible) entry.place(ship.hull, clock)

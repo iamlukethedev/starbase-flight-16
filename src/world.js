@@ -5,6 +5,7 @@ import { backdrop } from './earth'
 import { effects } from './effects'
 import { volumes } from './steam'
 import { pipeline } from './post'
+import { finishAt } from './finish'
 import {
   serviceArea,
   finishes,
@@ -20,12 +21,32 @@ import {
 } from './models'
 import { clamp, lerp, smooth, sample, approachX } from './mission'
 import { direct, trim as hullTrim } from './director'
-import { hullArt, crown, finRig, noseArt, leeSteel, mast, finMirror, fallGlint, flapEdges } from './closeups'
+import { hullView } from './hullview'
+import { aftView } from './aftview'
+import { catchView } from './catchview'
+import { aftTail } from './afttail'
+import { bellyView } from './bellyview'
+import { finView } from './finview'
+import { ringView } from './ringview'
+import { climbView, mount } from './climbview'
+import { finEarth } from './finearth'
+import { groundView } from './groundview'
+import { fallView } from './fallview'
+import { cumulus } from './cumulus'
+import { farView } from './farview'
+import { later, rehearse, tempo } from './later'
+import { hullArt, crown, finRig, noseArt, finMirror, fallGlint, flapEdges } from './closeups'
 import { shots } from './broadcast'
-import { wall, puffsAt, bankAt, downrange, sunPath, read } from './shots'
+import { wall, puffsAt, downrange, sunPath, read } from './shots'
 import { broadcastSite } from './pad2'
+import { openView } from './openview'
+import { frostView } from './frostview'
+import { dunePatch } from './dunepatch'
+import { shoreShine } from './shoreshine'
 import { bursts } from './bursts'
 import { column } from './column'
+import { crowd, picture } from './crowd'
+import { splitView } from './splitview'
 const pi = Math.PI
 export const V = (...args) => new T.Vector3(...args)
 export function init(canvas, ready) {
@@ -108,6 +129,7 @@ export function init(canvas, ready) {
     day: { value: 0 },
     drop: { value: 0 },
     around: { value: new T.Vector2() },
+    gaze: { value: new T.Matrix3() },
     cloudShift: { value: 0 },
     cloudQuiet: { value: 0 },
     show: { value: 0 },
@@ -130,7 +152,7 @@ export function init(canvas, ready) {
   }
   const skybox = backdrop(scene, uniforms, compact)
   scene.fog = new T.FogExp2(0x9fb4cc, 0.0002)
-  const terrain = landscape(scene, uniforms, compact)
+  const terrain = landscape(scene, uniforms, compact, renderer)
   const plants = scrub(scene, uniforms, compact)
   const reflect = reflections(renderer, scene, [skybox, terrain, plants], uniforms)
   const classic = group(ground)
@@ -150,21 +172,100 @@ export function init(canvas, ready) {
   const booster = vehicle(scene, m),
     ship = vehicle(scene, m, true)
   const art = hullArt(ship.hull),
+    flank = hullView(ship.hull),
+    fitted = aftView(ship.hull),
+    caught = catchView(scene, renderer),
+    tail = aftTail(ship.hull, scene, vol.field, vol.puffs),
+    belly = bellyView(scene, renderer),
     plate = noseArt(ship.hull),
     hoop = crown(booster.p, m),
     rig = finRig(scene),
+    beside = finView(scene, vol.field),
+    above = ringView(renderer, scene, vol.field),
+    passes = climbView(renderer, scene, vol.field),
+    // The lifting gear at the edge of the tower-head frame, which that view paints itself.
+    gear = site.group.children.find((o) => o.position.y === 128.6),
+    globe = finEarth(renderer, scene, vol.field, uniforms.deltaMap.value),
     mirror = finMirror(rig),
     glint = fallGlint(booster.p),
     gleams = flapEdges(ship),
-    antenna = mast(scene),
-    trim = leeSteel(ship.hull),
+    opened = openView(scene, renderer),
+    lookout = groundView(scene, renderer, uniforms.frame),
+    descent = fallView(scene, renderer, uniforms.frame),
+    heaped = cumulus(scene, renderer, uniforms.frame),
+    distant = farView(scene, renderer, uniforms.frame),
     burst = bursts(scene, vol.field),
-    pillar = column(scene, vol.field)
+    pillar = column(scene, vol.field),
+    frosted = frostView(booster.p, uniforms.frame),
+    dune = dunePatch(scene, renderer, uniforms.frame),
+    shine = shoreShine(scene, renderer, uniforms.frame)
   renderer.localClippingEnabled = true
+  // Asking each program for its log makes the page wait for everything the graphics card has in hand.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV && location.hash === '#shaders'
+  // The long lens's own flaps and painted skins, for the same kind of target the scene is drawn into.
+  later(() => {
+    const before = renderer.getRenderTarget(),
+      trial = new T.WebGLRenderTarget(1, 1)
+    renderer.setRenderTarget(trial)
+    for (const o of gleams) renderer.compile(o, cam, scene)
+    renderer.setRenderTarget(before)
+    trial.dispose()
+    const { sheet, steel } = ship.lens.uniforms
+    for (const t of [sheet, steel]) if (t.value) renderer.initTexture(t.value)
+  })
   ship.p.traverse((o) => {
     if (o.isMesh && o.material.isMeshStandardMaterial) o.material.clippingPlanes = [hullTrim]
   })
+  // Takes the booster and the ship's flaps out of the picture but leaves the light of its engines on: one light less
+  // would have every material in the scene compiled again.
+  const hider = (parts) => {
+    let away = null
+    return (on) => {
+      if (on === !!away) return
+      if (!on) for (const [o, mask] of away) o.layers.mask = mask
+      away = on ? [] : null
+      if (on)
+        for (const part of parts())
+          part.traverse((o) => {
+            if (o.isLight) return
+            away.push([o, o.layers.mask])
+            o.layers.mask = 0
+          })
+    }
+  }
+  const unseen = hider(() => [booster.p, ...ship.flaps.map((f) => f.hinge)]),
+    // The opening shot is painted: its stack, tower and ground all rest.
+    unbuilt = hider(() => [booster.p, ship.p, site.group]),
+    // Over the drone's painted sleeve nothing of the booster shows but two of its grid fins.
+    sleeved = hider(() =>
+      booster.p.children.filter((o) => o !== frosted.sleeve && !booster.fins.slice(0, 2).includes(o)),
+    )
   const updateEffects = effects(scene, tex, m, booster, ship, uniforms, vol, compact)
+  // What the later cuts bring into the picture, got ready a little at a time on the title screen and during
+  // the programme's opening. The first cuts come first.
+  let rehearsed = false
+  const prepare = () => {
+    rehearsed = true
+    const props = () => scene.children.filter((o) => o.isMesh && o.material.isShaderMaterial)
+    // The marched passes and the volumes on the vehicles are drawn into pictures without depth.
+    const thick = () => new T.WebGLRenderTarget(1, 1, { depthBuffer: false, type: T.HalfFloatType })
+    // Everything else waits for the first cuts, which are close.
+    let first = 3
+    const rest = () => {
+      if (--first) return
+      rehearse(renderer, vol.ahead, 0, () => [vol.ahead], thick())
+      rehearse(renderer, scene, 2, () => [scene])
+      const small = new T.WebGLRenderTarget(1, 1, { samples: 4 })
+      rehearse(renderer, descent.stage, 0, () => [descent.stage], small)
+    }
+    rehearse(renderer, scene, 2, () => [booster.p, ship.p, site.group, ...props()], undefined, rest)
+    rehearse(renderer, vol.ahead, 0, () => [vol.launchPass], thick(), rest)
+    rehearse(renderer, vol.local, 0, () => [vol.local], thick(), rest)
+  }
+  // The booster's plume, first of the volumes that carry flames.
+  const fire = vol.local.children.find((o) => o.material?.uniforms?.lick)
+  const people = crowd(renderer),
+    coastal = splitView()
   let w, h
   // The programme is a 16:9 picture, and its split screens are two half-size ones.
   let mode = 'full'
@@ -237,7 +338,9 @@ export function init(canvas, ready) {
   // Paints the sky the programme's own cameras recorded, and matches the haze to it.
   function backdropFor(s, shot) {
     const on = shot.kind === 'tele' || shot.paint ? 1 : 0
-    uniforms.wallOn.value.set(on, bankAt(s.v), on, shot.kind === 'perch' ? 1 : 0)
+    uniforms.wallOn.value.set(on, -1000, on, shot.kind === 'perch' ? 1 : 0)
+    // The drone whips down off the climbing stack: a rotor crosses the lens, then only smoke is left.
+    if (shot.id === 'drone' && s.v > 41.12) uniforms.wallOn.value.w = s.v < 41.23 ? -2 : -1
     renderer.getDrawingBufferSize(uniforms.frame.value)
     uniforms.edge.value = shot.look[3]
     uniforms.rising.value = s.v < 190 ? 1 : 0
@@ -272,14 +375,19 @@ export function init(canvas, ready) {
       scene.environmentIntensity *= 0.45
     }
     const next = shots[s.index + 1]?.from ?? 1e9
-    wall(s.v, shot.look, uniforms.wall.value, next - 0.02)
+    wall(s.v, shot.look, uniforms.wall.value, next - 0.02, finishAt(s.v))
     puffsAt(s.v, uniforms.puff.value)
+    // From the ship's catch on, `cumulus` draws the clouds.
+    if (s.v > 572) uniforms.puff.value.forEach((o) => o.set(0, 0, 0, 0))
     if (shot.kind !== 'tele') return
     const c = uniforms.wall.value[4]
     scene.fog.color.setRGB(c.x, c.y, c.z)
     // Exponential-squared fog that reaches `veil` at the staged distance.
     scene.fog.density = Math.sqrt(-Math.log(1 - shot.veil)) / 1800
     sun.intensity *= shot.dim
+    // Upright after the flip, the bare steel turns into the sun.
+    if (shot.id === 'flip')
+      sun.intensity *= 1 + 7 * smooth(553.6, 557, s.v) * (1 - 0.75 * smooth(558.2, 560.8, s.v))
     hemi.intensity *= shot.dim
     scene.environmentIntensity *= shot.dim
     // Low sun rakes the falling booster; almost no blue skylight reaches the lens.
@@ -289,12 +397,22 @@ export function init(canvas, ready) {
       hemi.intensity *= 0.8
       scene.environmentIntensity *= 0.35
     }
-    if (shot.keys === 'shipTele') hemi.intensity *= 3
+    if (shot.keys === 'shipTele') {
+      hemi.intensity *= 3
+    }
   }
+  // What the shore picture takes from this scene.
+  const towers = () => ({
+    scene,
+    cam,
+    keep: [ground, ship.p, sun, sun.target, hemi, ...scene.children.filter((o) => o.isPointLight)],
+    show: [oldPad],
+  })
   let lastShot = -1,
     lastT = -8,
     lastView = -1,
-    lastMenu = false
+    lastMenu = false,
+    left = null
   function draw(game, menu, view, clock) {
     const s = game.telemetry(),
       parts = s.cast?.parts,
@@ -303,14 +421,34 @@ export function init(canvas, ready) {
       mode = next
       resize()
     }
-    if (!parts) return paint(game, menu, view, clock, s)
+    // The crowd pictures are made ready just before their split screen.
+    if (s.cast && s.v > 573 && s.v < 589.57) people.warm(towers())
+    if (!parts) {
+      left = null
+      return paint(game, menu, view, clock, s)
+    }
     pen.fillStyle = '#000'
     pen.fillRect(0, 0, panels.width, panels.height)
     pen.imageSmoothingQuality = 'high'
     const pw = panels.width / 2,
       ph = (pw * 9) / 16
     parts.forEach((part, i) => {
-      paint(game, menu, view, clock, { ...s, cast: part, index: 100 + s.index * 2 + i })
+      if (part.id === 'far') {
+        // The coast on the right is a painting of its own. The scene, which stands still by now, is
+        // only drawn as each left picture comes up: the shore's towers wear the shadows it leaves.
+        if (left !== (left = picture(s.v)))
+          paint(game, menu, view, clock, { ...s, cast: part, index: 101 + s.index * 2 })
+        return coastal(pen, s.v, i * pw, (panels.height - ph) / 2, pw, ph)
+      }
+      const shown = part.crowd && picture(s.v)
+      // The shore picture still poses the site and camera, for its real towers.
+      const index = 100 + s.index * 2 + i
+      if (!shown || shown === 'shore')
+        paint(game, menu, view, clock, { ...s, cast: part, index, pose: !!shown })
+      if (shown) {
+        people.draw(shown, s.v, shown === 'shore' && towers())
+        lastShot = -1
+      }
       pen.drawImage(canvas, i * pw, (panels.height - ph) / 2, pw, ph)
     })
     return s
@@ -323,6 +461,11 @@ export function init(canvas, ready) {
     sunAt(t, beam)
     // The perch sits a little west of the real one; turn the light with it.
     if (s.cast?.kind === 'perch') beam.applyAxisAngle(up, -0.14)
+    const painted = s.cast?.id === 'fins'
+    // So is the caught booster, between its arms and over its land, for the camera above the ring.
+    const ringed = s.cast?.id === 'ring'
+    // And the stack as it climbs past the tower head; of the models only the nose is left.
+    const climbing = s.cast?.id === 'nose'
     const noon = smooth(136, 152, t),
       space = smooth(9000, 60000, alt)
     uniforms.alt.value = alt
@@ -365,25 +508,41 @@ export function init(canvas, ready) {
     ground.visible = alt < 12000 && !bare
     uniforms.drop.value = high
     const close = s.cast?.kind === 'aft' || s.cast?.kind === 'shipaft'
-    art.group.visible = art.cover.visible = close
+    art.group.visible = close
+    art.cover.visible = s.cast?.kind === 'shipaft'
+    flank(s)
+    // From 92 s the hull camera has its own fit; later its painting stands in for sky and ground.
+    const staged = fitted(s, renderer)
+    tail(s, renderer, menu)
+    // The ship's own camera on the way home shows one painted view: hull, Earth and sky together.
+    const homeward = belly(s)
     plate.visible = s.cast?.id === 'nose' || s.cast?.id === 'drone'
+    // The tower view paints its own nose. This one is still drawn there, without leaving a trace, so
+    // that the drone's first picture does not wait for it.
+    plate.material.colorWrite = plate.material.depthWrite = !climbing
     hoop.visible = !!s.cast
-    antenna.visible = s.cast?.id === 'ground'
-    trim.visible = s.ship && s.cast?.keys === 'shipTele'
     art.glare.emissiveIntensity = lerp(0.35, 0.95, smooth(60, 96, s.v ?? 0))
     uniforms.seaTone.value.set(...(s.cast?.sea ?? [1, 1, 1]))
     // Two grid fins stand beside the ring camera and none in front of it.
     booster.fins.forEach((f, i) => {
       const ring = s.cast?.id === 'ring'
-      f.rotation.y = ring ? -1.822 + [-1.62, 1.62, 0][i] : (i * 2 * pi) / 3 + 0.25
-      f.visible = !((ring || s.cast?.id === 'nose') && i === 2) && s.cast?.keys !== 'fallTele'
+      const drone = s.cast?.id === 'drone'
+      f.rotation.y = ring || drone ? (ring ? -1.822 : -1.955) + [-1.62, 1.62, 0][i] : (i * 2 * pi) / 3 + 0.25
+      // From up there a fin is a thin dash.
+      f.scale.x = drone ? 0.4 : 1
+      f.visible = !((ring || drone || s.cast?.id === 'nose') && i === 2) && s.cast?.keys !== 'fallTele'
     })
     rig.visible = s.cast?.kind === 'fins'
     mirror.now.value = s.v ?? 0
     mirror.calm.value = s.v > 300 ? 1 : 0
     glint.rotation.y = booster.sunny ?? 0
     glint.visible = s.cast?.keys === 'fallTele'
-    for (const o of gleams) o.visible = !!s.ship && s.cast?.keys === 'shipTele'
+    const long = !!s.ship && s.cast?.keys === 'shipTele',
+      away = s.cast && s.v < 572.12 ? smooth(553.4, 556, s.v) : 0
+    // From far below the bells only show once they light; a plain lid closes the skirt until then.
+    const small = s.cast?.id === 'flip' && s.v < 552.2
+    ship.foot.visible = !long && !small
+    gleams.forEach((o, i) => (o.visible = long || (small && i === 0)))
     booster.cap.visible = !s.cast
     ship.pins.visible = !s.cast
     const sep = smooth(37, 44, t)
@@ -406,11 +565,13 @@ export function init(canvas, ready) {
     }
     // Tiles face the flow and the arms' open side on return; ascent shows a three-quarter view.
     ship.hull.rotation.y = s.ship ? pi / 2 : 0.62
+    ship.hull.scale.y = 1
+    ship.lens.uniforms.look.value = 0
     ship.wear.value = smooth(147, 156, t)
     ship.painted.value = s.cast ? 1 : 0
     ship.chill.value = !s.cast
       ? 0
-      : s.v > 24.2 && s.v < 43.3
+      : s.v >= 24.1 && s.v < 43.3
         ? 1
         : s.v > 561.8
           ? -1
@@ -420,12 +581,16 @@ export function init(canvas, ready) {
     ship.flapSkin.color.setHex(
       s.cast && s.v < 43.3 ? 0x6d706d : s.cast?.keys === 'shipTele' ? 0x6a6a70 : 0x272a2d,
     )
-    hoop.frosted.visible = !!s.cast && s.v > 24.2 && s.v < 43.3
+    hoop.frosted.visible = !!s.cast && s.v >= 24.1 && s.v < 43.3
     booster.wear.value = s.cast ? smooth(70, 34, s.v) : 0
     for (const { s: side, hinge, fore } of ship.flaps) {
+      // The aft camera's own picture shows none of the flap beside it.
+      hinge.visible = fore || s.cast?.kind !== 'aft'
       const angle = smooth(140, 160, t) * smooth(182, 174, t)
       hinge.rotation.y =
         -side * (angle * (fore ? 0.48 : 0.31) + game.pitch * 0.076 + game.bank * side * 0.054)
+      if (side < 0) hinge.rotation.y += 0.85 * away
+      if (side > 0) hinge.rotation.y -= 1.35 * away
     }
     let height = s.ship ? 27 : lerp(62, 35, sep)
     aim.set(0, height, 0).applyQuaternion(v.p.quaternion).add(v.p.position)
@@ -529,16 +694,26 @@ export function init(canvas, ready) {
       cam.near = 0.4
       direct({ s, game, cam, booster, ship, high, view, shot: s.cast })
       backdropFor(s, s.cast, high)
+      if (s.ship) ship.lens.set(s, uniforms, cam, ship.hull)
+      if (homeward) ship.p.visible = false
       if (s.cast.kind === 'perch') {
         // Everything at the catch is seen against the light.
         scene.environmentIntensity *= 0.5
         hemi.intensity *= 0.5
         sun.intensity *= 0.22
+        // By the second look the steam has taken most of the blue out of the skylight.
+        if (s.v >= 451.28) {
+          scene.environmentIntensity *= 0.45
+          hemi.intensity *= 0.45
+          sun.intensity *= 3.2
+        }
       }
-      antenna.position.copy(cam.position)
-      antenna.quaternion.copy(cam.quaternion)
       rig.position.copy(cam.position)
       rig.quaternion.copy(cam.quaternion)
+      if (painted) {
+        // The hull, its fin and the Earth are painted for this lens; the models rest.
+        rig.visible = booster.p.visible = false
+      }
     } else {
       uniforms.wallOn.value.set(0, -1000, 0, 0)
       // Free flight must not inherit anything the last broadcast shot switched on.
@@ -549,7 +724,34 @@ export function init(canvas, ready) {
         cam.updateProjectionMatrix()
       }
     }
+    beside(painted && s, booster.p)
+    if (climbing) mount(s.v, booster.p, ship.p)
+    passes(s, climbing, cam, booster.p)
+    if (climbing) gear.visible = false
+    const opening = s.cast?.id === 'pad'
+    // Each gives back what it hid before the other takes over.
+    const rising = s.cast?.id === 'drone'
+    if (!opening) unbuilt(false)
+    if (!climbing) unseen(false)
+    if (!rising) sleeved(false)
+    unseen(climbing)
+    unbuilt(opening)
+    sleeved(rising)
+    frosted(rising && s)
+    dune(s)
+    shine(s, cam, menu)
+    if (!rehearsed && (menu || s.cast?.id === 'pad')) prepare()
+    tempo(menu, !menu && !s.cast)
+    opened(opening && s, cam)
+    if (opening) ground.visible = false
+    above(ringed && s, cam)
+    if (ringed) booster.p.visible = site.group.visible = ground.visible = false
+    const below = globe(painted && s)
+    skybox.visible = !painted && !homeward && !ringed && !staged?.covered
     skybox.position.copy(cam.position)
+    // The wide view of the catch is a painting from the sky to the ground at the tower's foot.
+    const overlooked = caught(s, cam)
+    skybox.visible &&= !overlooked
     cam.getWorldDirection(dir)
     uniforms.around.value.set(cam.position.x + dir.x * 130, cam.position.z + dir.z * 130)
     // One shadow map covers the whole site near the ground and follows the vehicle above it.
@@ -574,20 +776,33 @@ export function init(canvas, ready) {
     air.update(scene, alt, beam, Math.abs(t - lastT) > 1)
     vol.uniforms.sun.value.copy(beam)
     updateEffects(s, clock, cam, game.trim)
+    // That view paints the exhaust too, which the lens hardly sees by day.
+    if (climbing) fire.visible = false
     burst(s, renderer)
-    pillar(s, renderer)
-    if (s.v > 217.6 && s.v < 222.66) booster.p.visible = false
+    pillar(painted || climbing ? { ...s, cast: null } : s, renderer)
+    // From 92 s the hull camera paints the booster it sheds. The real one is shrunk out of sight,
+    // not hidden, so that its shaders are still built at staging and not at the cut that follows.
+    booster.p.scale.setScalar(staged ? 1e-5 : rising ? ship.p.scale.x : 1)
+    lookout(s, cam)
+    descent(s, cam, booster)
+    distant(s, booster, ship)
+    heaped(s)
+    // Only the pose is wanted: the shore picture draws these towers itself.
+    if (s.pose) return s
     terrain.position.y = plants.position.y = -high
-    terrain.visible = alt < 17000 && !bare
-    plants.visible = alt < 2600 && !bare && s.cast?.id !== 'nose'
+    terrain.visible =
+      alt < 17000 && !bare && !painted && !ringed && !opening && !staged?.covered && !overlooked
+    plants.visible = alt < 2600 && !bare && !ringed && !opening && !overlooked && s.cast?.id !== 'nose'
+    fitted.ground(s, cam, terrain, uniforms.gaze.value)
     reflect(cam, high)
     // Seen from the low camera the catch steam parts to either side of the tower.
     vol.turn = view.id === 2 ? 2.62 : 1.05
     post(
       scene,
       cam,
-      v.p,
-      s.ship ? 54 : t < 37 ? 125 : 71,
+      // The aft camera rides the ship, which leaves the booster behind at staging.
+      s.cast?.kind === 'aft' && s.v >= 162 ? ship.p : v.p,
+      s.ship || (s.cast?.kind === 'aft' && s.v >= 162) ? 54 : t < 37 ? 125 : 71,
       lastMenu !== menu ||
         Math.abs(t - lastT) > 1 ||
         (s.index ?? -1) !== lastShot ||
@@ -602,6 +817,8 @@ export function init(canvas, ready) {
       clock,
       alt,
       uniforms.day.value,
+      // The painted ground has its own lens and path, and the picture's memory follows those.
+      below,
     )
     lastT = t
     lastShot = s.index ?? -1

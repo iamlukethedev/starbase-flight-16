@@ -1,8 +1,13 @@
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { smooth } from './mission'
-import { launchCloud } from './launchcloud'
-import { catchCloud, lobesAt } from './catchcloud'
+import { launchCloud, cloudAt, cloudUniforms } from './launchcloud'
+import { catchCloud, catchAt, catchUniforms, ringHaze, ringUniforms, hazeAt } from './catchcloud'
+import { openMist, openUniforms } from './openview'
+import { padCloud, padUniforms } from './padcloud'
+import { catchMist, mistUniforms } from './catchmist'
+import { puffNoise, puffGlsl } from './puffs'
+import { exposure } from './hullview'
 
 const vertex = 'varying vec2 uv0;void main(){uv0=uv;gl_Position=vec4(position.xy,0.,1.);}'
 // Shared by every participating medium: ray setup, dithering and the depth-limited segment.
@@ -175,8 +180,6 @@ void main(){
  float cover=(1.-tr)*edge;
  gl_FragColor=vec4(mix(sky*(1.-tr),sum,haze)*edge,cover);
 }`
-const side = new T.Vector3(-0.789, 0, 0.614),
-  deep = new T.Vector3(0.614, 0, 0.789)
 export function volumes(manager, compact) {
   const field = new T.Data3DTexture(null, 96, 96, 96)
   field.format = T.RGFormat
@@ -227,29 +230,69 @@ export function volumes(manager, compact) {
     quiet: val(0),
     steps: val(compact ? 24 : 76),
   }
-  const castU = { T: val(0), thin: val(1), swell: val(1), steps: val(compact ? 60 : 150) }
+  const puffs = val(puffNoise())
+  const castU = {
+    puffs,
+    T: val(0),
+    thin: val(1),
+    steps: val(compact ? 70 : 170),
+    ...cloudUniforms(
+      () => new T.Vector3(),
+      () => new T.Vector4(),
+      () => new T.Vector2(),
+    ),
+  }
   const steam = pass(billow, plumeU),
-    castSteam = pass(launchCloud, castU),
+    lens = exposure(),
+    castSteam = pass(puffGlsl + launchCloud, { ...castU, ...lens }),
+    padU = padUniforms(castU),
+    padSteam = pass(puffGlsl + padCloud, padU),
     caughtU = {
-      lobe: val(Array.from({ length: 7 }, () => new T.Vector4())),
-      thick: val(1),
-      milk: val(0),
-      clockC: val(0),
-      steps: val(compact ? 56 : 120),
+      puffs,
+      steps: val(compact ? 56 : 110),
+      ...catchUniforms(
+        () => new T.Vector3(),
+        () => new T.Vector4(),
+      ),
     },
-    caught = pass(catchCloud, caughtU),
+    mistU = mistUniforms(
+      () => new T.Vector3(),
+      () => new T.Vector4(),
+      { puffs, steps: val(compact ? 60 : 120) },
+    ),
+    caught = pass(puffGlsl + catchMist, mistU),
+    thinned = pass(puffGlsl + catchCloud, caughtU),
+    openU = openUniforms({ puffs }),
+    opened = pass(puffGlsl + openMist, openU),
+    ringU = ringUniforms(() => new T.Vector4()),
+    ringed = pass(ringHaze, ringU),
     clouds = pass(cumulus, cloudU)
   // Exhaust, frost and plasma volumes are boxes attached to the vehicles.
   const local = new T.Scene()
-  let index = 0
+  let index = 0,
+    ready,
+    launched
+  const quad = new T.PlaneGeometry(2, 2)
   const clear = new T.Color(0)
+  // The passes of the later shots, to be got ready ahead of their cuts.
+  const ahead = new T.Scene()
+  for (const p of [steam, castSteam, padSteam, caught, thinned, opened, ringed, clouds])
+    ahead.add(new T.Mesh(quad, p.material))
+  // The launch cloud is in the very next shot.
+  const launchPass = ahead.children[1]
   return {
+    ahead,
+    launchPass,
     uniforms,
     local,
     field,
+    puffs: puffs.value,
     turn: 1.05,
     render(renderer, camera, sceneTarget, s, high, sun, clock) {
-      const scale = compact ? 0.42 : Math.min(0.75, 1200 / sceneTarget.width)
+      const caughtNow = s.cast && s.v > 401.5 && s.v < 458.5 && s.cast.id !== 'ring'
+      const scale = compact
+        ? 0.42
+        : Math.min(0.75, (caughtNow ? (s.v < 440 ? 720 : 960) : 1200) / sceneTarget.width)
       const w = Math.ceil(sceneTarget.width * scale),
         h = Math.ceil(sceneTarget.height * scale)
       target.setSize(w, h)
@@ -276,19 +319,38 @@ export function volumes(manager, compact) {
       }
       if (s.cast && s.v < 43.3) {
         castU.T.value = s.mission
-        castU.swell.value = 1 + 0.95 * smooth(4.5, 13, s.mission) + 0.12 * smooth(14, 44, s.mission)
+        cloudAt(s.v, castU)
         castU.thin.value = smooth(110, 34, s.v) * smooth(33, 30.5, s.v)
         uniforms.eye.value.y += high
-        if (s.mission > -9.4) castSteam.render(renderer)
+        if (s.cast.id === 'pad') {
+          // Water thrown to the left stays in front of the smoke, the rest behind it.
+          openU.set(s)
+          openU.side.value = 0
+          opened.render(renderer)
+          padU.set(s)
+          if (s.v > 5.4) padSteam.render(renderer)
+          openU.side.value = 1
+          if (Math.fround(s.v) >= Math.fround(14.305)) opened.render(renderer)
+          // The next shot is a cut away: have its smoke ready.
+          if (s.v > 1) launched ??= renderer.compileAsync(new T.Mesh(quad, castSteam.material), camera)
+        } else {
+          lens.set(s)
+          castSteam.render(renderer)
+        }
         uniforms.eye.value.y -= high
       }
-      if (s.cast && s.v > 401.5 && s.v < 458.5 && s.cast.id !== 'ring') {
-        // The perch looks along one bearing throughout, so the lobes keep one frame.
-        lobesAt(s.v + 1.5 * smooth(401.5, 402.5, s.v) * smooth(416, 409, s.v), side, deep, caughtU.lobe.value)
-        caughtU.clockC.value = s.v - 400
-        caughtU.thick.value = smooth(401, 403, s.v) * (1 - 0.35 * smooth(424, 452, s.v))
-        caughtU.milk.value = smooth(406, 432, s.v)
-        caught.render(renderer)
+      if (caughtNow) {
+        if (s.v < 440) {
+          mistU.set(s)
+          caught.render(renderer)
+        } else {
+          catchAt(s.v, caughtU)
+          thinned.render(renderer)
+        }
+      }
+      if (s.cast?.id === 'ring' && s.v < 458.5) {
+        hazeAt(s.v, ringU)
+        ringed.render(renderer)
       }
       const launch = s.t < 32
       const a = launch ? s.t + 3 : 6.5 + s.t - s.end
@@ -306,7 +368,8 @@ export function volumes(manager, compact) {
           : smooth(0, 1, s.remaining) * 0.3
         steam.render(renderer)
       }
-      renderer.render(local, camera)
+      // The painted opening has no hull for the exhaust and frost to hang on.
+      if (s.cast?.id !== 'pad') renderer.render(local, camera)
       renderer.autoClear = auto
       return target.texture
     },

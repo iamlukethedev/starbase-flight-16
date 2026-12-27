@@ -249,6 +249,44 @@ function shaper(ctx, fn) {
   return node
 }
 
+// The loops and single sounds as plain samples, one channel at a time, so they can be made in idle moments.
+function* synth(rate) {
+  const made = { rate, beds: {} }
+  let seed = 11
+  for (const [name, bed] of Object.entries(BEDS)) {
+    const length = rate * bed.seconds
+    made.beds[name] = []
+    for (let k = 0; k < 2; k++) {
+      const raw = bed.make(length + rate, rate, random((seed += 101)))
+      made.beds[name].push(normalise(seamless(raw.subarray(rate / 2), length), bed.rms))
+      yield
+    }
+  }
+  for (const [name, seconds, perSecond] of [
+    ['sparse', 19, 18],
+    ['dense', 15, 75],
+  ]) {
+    made.beds[name] = []
+    for (let k = 0; k < 2; k++) {
+      made.beds[name].push(crackle(rate * seconds, rate, random((seed += 101)), perSecond))
+      yield
+    }
+  }
+  made.boom = [boom(rate, random(5)), boom(rate, random(6))]
+  made.clank = [clank(rate, random(7)), clank(rate, random(8))]
+  return made
+}
+const early = synth(48000)
+let samples
+// One step; true when everything is ready.
+export function prepareSound() {
+  if (!samples) {
+    const { done, value } = early.next()
+    if (done) samples = value
+  }
+  return !!samples
+}
+
 export class BroadcastSound {
   // context: an existing (Offline)AudioContext. radioGain / bedGain: 0 gives a single stem.
   constructor({ context, url = '/radio/', radioGain = 1, bedGain = 1 } = {}) {
@@ -299,32 +337,22 @@ export class BroadcastSound {
     this.effects = gain(1, compressor)
     this.radio = gain(this.options.radioGain, this.master)
 
-    const rate = ctx.sampleRate
+    // Usually made long ago, on the title screen; the browser converts between sample rates by itself.
+    let made
+    if (this.options.context) {
+      const now = synth(ctx.sampleRate)
+      while (!made) made = now.next().value
+    } else {
+      while (!prepareSound());
+      made = samples
+    }
     const toBuffer = (channels) => {
-      const buffer = ctx.createBuffer(channels.length, channels[0].length, rate)
+      const buffer = ctx.createBuffer(channels.length, channels[0].length, made.rate)
       channels.forEach((data, k) => buffer.copyToChannel(data, k))
       return buffer
     }
-    const beds = {}
-    let seed = 11
-    for (const [name, bed] of Object.entries(BEDS)) {
-      const length = rate * bed.seconds
-      beds[name] = toBuffer(
-        [0, 1].map(() => {
-          const raw = bed.make(length + rate, rate, random((seed += 101)))
-          return normalise(seamless(raw.subarray(rate / 2), length), bed.rms)
-        }),
-      )
-    }
-    for (const [name, seconds, perSecond] of [
-      ['sparse', 19, 18],
-      ['dense', 15, 75],
-    ])
-      beds[name] = toBuffer([0, 1].map(() => crackle(rate * seconds, rate, random((seed += 101)), perSecond)))
-    this.buffers = {
-      boom: toBuffer([boom(rate, random(5)), boom(rate, random(6))]),
-      clank: toBuffer([clank(rate, random(7)), clank(rate, random(8))]),
-    }
+    const beds = Object.fromEntries(Object.entries(made.beds).map(([name, data]) => [name, toBuffer(data)]))
+    this.buffers = { boom: toBuffer(made.boom), clank: toBuffer(made.clank) }
     this.beds = beds
     this.sources = []
     const loop = (buffer, to) => {

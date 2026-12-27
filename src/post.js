@@ -1,4 +1,6 @@
 import { smooth } from './mission'
+import { finishAt, plain } from './finish'
+import { later, warm } from './later'
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 const vs = 'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}'
@@ -15,7 +17,7 @@ const samplePass = `
 const temporal = `
  varying vec2 v;uniform sampler2D source,depth,prev,smoke; uniform bool hasSmoke;uniform vec2 stepUV;
  uniform mat4 invVP,lastVP,toOld,local; // all relative to the current camera
- uniform float history,len,shutter;uniform vec2 nf;
+ uniform float history,len,wide,shutter,thick;uniform vec2 nf;
  uniform vec4 planet; // height km, change in height, ground travel km, active
  float distanceAt(vec2 p){
   float z=texture2D(depth,p).x;
@@ -39,7 +41,7 @@ const temporal = `
   vec4 w=invVP*vec4(v*2.-1.,z*2.-1.,1.);
   w/=w.w;
   vec3 p=(local*w).xyz;
-  vec4 clip=(p.y>0.&&p.y<len&&length(p.xz)<8.8)?toOld*w:lastVP*w;
+  vec4 clip=(p.y>0.&&p.y<len&&length(p.xz)<wide)?toOld*w:lastVP*w;
   // The planet turns under a backdrop that has no depth, so follow the ground point itself.
   if(planet.w>.5&&z>.99999){
    vec3 d=normalize(w.xyz);
@@ -85,7 +87,8 @@ const temporal = `
    float delta=d-distanceAt(v+dir*stepUV*(2.+float(i%3)*2.));
    ao+=smoothstep(.0008,.005,delta/d)*(1.-smoothstep(.012,.045,delta/d));
   }
-  c*=1.-ao*.050;
+  // Steam in front of a structure hides its contact shadows as well.
+  c*=1.-ao*.050*(1.-fog.a*thick);
   vec3 before=max(vec3(0.),sharp(old));
   if(!(before.r+before.g+before.b<60000.))before=c;
   float mixIn=history*mix(1.,.62,smoothstep(1.,14.,speed));
@@ -100,15 +103,41 @@ const temporal = `
   }
   gl_FragColor=vec4(c,1.);
  }`
+// The same memory for a painted ground that hands over its own motion: 1, x, y, xx, xy, yy.
+const temporalPainted = temporal
+  .replace('uniform vec4 planet;', 'uniform vec2 flow[6];uniform vec4 planet;')
+  .replace(
+    '  vec2 vel=v-old;',
+    `  if(z>.99999){
+   vec2 wide=vec2(stepUV.y/stepUV.x,1.),q=(v*2.-1.)*wide*vec2(1.,-1.);
+   vec2 went=flow[0]+q.x*flow[1]+q.y*flow[2]+q.x*q.x*flow[3]+q.x*q.y*flow[4]+q.y*q.y*flow[5];
+   old=v+went*vec2(1.,-1.)/wide*.5;
+  }
+  vec2 vel=v-old;`,
+  )
 const grade = `
- varying vec2 v;uniform sampler2D source,b1,b2,b3;uniform vec4 look,mist;uniform vec3 tint;uniform float drift,soft;
+ varying vec2 v;uniform sampler2D source,b1,b2,b3;uniform vec4 look,mist;uniform vec3 tint;uniform float drift,soft,crisp;uniform vec3 gain,lift,haze;uniform vec4 glare;
  float cell(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);vec4 h=fract(sin(vec4(dot(i,vec2(12.9,78.2)),dot(i+vec2(1.,0.),vec2(12.9,78.2)),dot(i+vec2(0.,1.),vec2(12.9,78.2)),dot(i+vec2(1.),vec2(12.9,78.2))))*4375.5);return mix(mix(h.x,h.y,f.x),mix(h.z,h.w,f.x),f.y);}
  float rnd(vec2 p){return fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));}
  void main(){
   vec3 col=texture2D(source,v).rgb;
   vec2 px=1./vec2(textureSize(source,0));
   vec3 avg=(texture2D(source,v+px).rgb+texture2D(source,v-px).rgb+texture2D(source,v+vec2(px.x,-px.y)).rgb+texture2D(source,v+vec2(-px.x,px.y)).rgb)*.25;
-  col=max(vec3(0.),col+mix(clamp((col-avg)*.35,-.034,.055),(avg-col)*.72,min(soft,1.)));
+  if(soft<.5)col+=clamp((col-avg)*.35,-.034,.055);
+  else if(crisp<-1.){
+   // Out of focus: each point spreads into a small even disc, that many thousandths of the picture's height.
+   vec2 wide=vec2(px.x*(-crisp-1.)/(px.y*1000.)+px.x,(-crisp-1.)/1000.+px.y);
+   vec3 sum=col+avg*4.;
+   for(int i=1;i<=22;i++){float a=float(i)*2.39996,r=sqrt(float(i)/22.);sum+=texture2D(source,v+vec2(cos(a),sin(a))*r*wide).rgb;}
+   col=mix(avg,sum/27.,min(1.,-crisp-1.));
+  }
+  else if(crisp<0.)col+=(avg-col)*-crisp;
+  else{
+   vec3 wide=(texture2D(source,v+px*vec2(2.,0.)).rgb+texture2D(source,v-px*vec2(2.,0.)).rgb+texture2D(source,v+px*vec2(0.,2.)).rgb+texture2D(source,v-px*vec2(0.,2.)).rgb)*.25;
+   vec3 edge=(col-avg)*1.6+(avg-wide)*.9,room=.45*min(col,avg)+.01;
+   col+=clamp(edge*crisp,-room,room*1.6);
+  }
+  col=max(vec3(0.),col);
   vec3 glow=texture2D(b1,v).rgb*.25+texture2D(b2,v).rgb*.4+texture2D(b3,v).rgb*.35;
   col+=max(vec3(0.),glow-.29)*.149;
   if(mist.a>.002){
@@ -125,7 +154,11 @@ const grade = `
   col=mix(vec3(dot(col,vec3(.2126,.7152,.0722))),col,look.z);
   col=pow(max(col,vec3(0.)),vec3(look.y));
   col+=vec3(.003,.012,.023)*(1.-col);
-  gl_FragColor=vec4(col+(rnd(gl_FragCoord.xy)-.5)/210.,1.);
+  col=col*gain+lift;
+  // Light scattered in the lens and the air in front of it: a wide soft veil about one point.
+  vec2 far=(v-glare.xy)*vec2(1.78,1.);
+  col=mix(col,haze,glare.w*exp(-dot(far,far)/(glare.z*glare.z)));
+  gl_FragColor=vec4(col+(rnd(gl_FragCoord.xy)-.5)/(crisp<0.?700.:210.),1.);
  }`
 function pass(fragmentShader, uniforms) {
   return new FullScreenQuad(
@@ -181,11 +214,16 @@ export function pipeline(renderer, vol) {
       toOld: matrix(),
       local: matrix(),
       len: val(71),
+      wide: val(8.8),
       nf: val(new T.Vector2()),
       history: val(0),
       shutter: val(0.24),
+      thick: val(0),
       planet: val(new T.Vector4()),
     }
+  const flows = val(Array.from({ length: 6 }, () => new T.Vector2())),
+    taaPainted = pass(temporalPainted, { ...u, flow: flows })
+  later(() => warm(renderer, new T.Mesh(new T.PlaneGeometry(2, 2), taaPainted.material), new T.Scene()))
   const taa = pass(temporal, u),
     down = pass(samplePass, { stepUV: px, source: src })
   const output = pass(grade, {
@@ -198,6 +236,11 @@ export function pipeline(renderer, vol) {
     mist: val(new T.Vector4()),
     drift: val(0),
     soft: val(0),
+    crisp: val(0),
+    gain: val(new T.Vector3(1, 1, 1)),
+    lift: val(new T.Vector3()),
+    glare: val(new T.Vector4(0, 0, 1, 0)),
+    haze: val(new T.Vector3()),
   })
   let lastKm = 0,
     lastDay = 0
@@ -206,7 +249,7 @@ export function pipeline(renderer, vol) {
     at = new T.Matrix4(),
     inv = new T.Matrix4(),
     lastFull = new T.Matrix4()
-  return (scene, camera, vehicle, height, reset, blur = true, s, high, sun, clock, alt, day) => {
+  return (scene, camera, vehicle, height, reset, blur = true, s, high, sun, clock, alt, day, flow) => {
     const w = renderer.domElement.width,
       h = renderer.domElement.height
     if (rt.width !== w || rt.height !== h) {
@@ -240,8 +283,13 @@ export function pipeline(renderer, vol) {
     u.local.value.multiplyMatrices(inv, at)
     u.toOld.value.multiplyMatrices(lastFull, old).multiply(u.local.value)
     u.len.value = height
+    // From the tower the grid fins move with the hull too.
+    u.wide.value = s.cast?.id === 'nose' ? 12 : 8.8
+    u.thick.value = s.cast && s.v > 401.5 && s.v < 458.5 ? 1 : 0
     const km = Math.max(0.03, alt * 0.001)
-    u.planet.value.set(km, reset ? 0 : km - lastKm, reset ? 0 : (day - lastDay) * 40000, km > 14 ? 1 : 0)
+    // Beside the grid fin the ground stays a painted backdrop all the way down.
+    const backdrop = km > 14 || s.cast?.id === 'fins'
+    u.planet.value.set(km, reset ? 0 : km - lastKm, reset ? 0 : (day - lastDay) * 40000, +backdrop)
     lastKm = km
     lastDay = day
     settled = reset ? 0 : settled + 1
@@ -251,7 +299,8 @@ export function pipeline(renderer, vol) {
     u.prev.value = prev.texture
     px.value.set(1 / w, 1 / h)
     renderer.setRenderTarget(next)
-    taa.render(renderer)
+    if (flow) flows.value = flow
+    ;(flow ? taaPainted : taa).render(renderer)
     lastFull.copy(vp)
     old.copy(vehicle.matrixWorld)
     ;[prev, next] = [next, prev]
@@ -272,6 +321,12 @@ export function pipeline(renderer, vol) {
     output.material.uniforms.soft.value = s.cast
       ? 1 + (s.cast.id === 'ring' ? smooth(442.5, 438.5, s.v) : 0)
       : 0
+    const end = grade ? finishAt(s.v) : plain
+    output.material.uniforms.crisp.value = end[0]
+    output.material.uniforms.gain.value.fromArray(end, 1)
+    output.material.uniforms.lift.value.fromArray(end, 4)
+    output.material.uniforms.glare.value.fromArray(end, 7)
+    output.material.uniforms.haze.value.fromArray(end, 11)
     const fog = grade && s.cast.mistAt?.(s.v)
     if (fog) output.material.uniforms.mist.value.fromArray(fog)
     else output.material.uniforms.mist.value.set(0, 0, 0, 0)

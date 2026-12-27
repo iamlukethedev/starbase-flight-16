@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { flatsMap, landMap, screenGround, SPAN, LAND } from './flats'
+import { landMap, padViews, perchViews, screenGround, SPAN, WIDE, LAND, FAR } from './flats'
+import { groundMaps } from './groundmaps'
 import { atmosphere, skyLookup } from './atmosphere'
 
 // Sum of periodic sines with a wind-sea spectrum. RG slope, B height, A crest sharpness.
@@ -103,8 +104,8 @@ varying vec3 point;
 uniform sampler2D noiseTex,deltaMap,reflection,boca,fineMap,siteMap,sea;
 uniform highp sampler3D field;
 uniform float alt,clock,age,soot,show;
-uniform vec3 eye,sun;uniform vec4 landTone;uniform vec3 seaTone;uniform vec3 wall[9];uniform vec4 wallOn;uniform vec2 frame;
-uniform sampler2D flats,country;uniform float tide,laid,known;uniform vec3 laidFrom;uniform mat3 laidRay;
+uniform vec3 eye,sun;uniform vec4 landTone;uniform vec3 seaTone;uniform vec3 wall[9];uniform vec4 wallOn;uniform vec2 frame;uniform float vignette;
+uniform highp sampler2DArray flats;uniform sampler2D farMap,country,sketch;uniform mat4 padView[3],perchView[2];uniform float tide,laid,known;uniform vec3 laidFrom;uniform mat3 laidRay;
 uniform mat4 mirror;
 float tile(vec2 p){return texture2D(noiseTex,p).r;}
 // Waterline traced from the satellite map, metres east of the tower, 156 m apart.
@@ -138,6 +139,11 @@ float cloudAt(vec2 q){
  float clear=smoothstep(900.,2600.,length(point.xz+sun.xz/sun.y*1450.))*.5+.5;
  return smoothstep(-.02,.12,(cell*.50+place*.66)*clear-.68-cloudQuiet);
 }
+// The linear value that comes out of the camera's grade as this eight bit one.
+float lit8(float v){
+ return v<33.?v/33.*.02:v<64.?mix(.02,.05,(v-33.)/31.):v<103.?mix(.05,.1,(v-64.)/39.):v<152.?mix(.1,.2,(v-103.)/49.):v<190.?mix(.2,.35,(v-152.)/38.):v<215.?mix(.35,.55,(v-190.)/25.):mix(.55,.9,clamp((v-215.)/17.,0.,1.));
+}
+vec3 seen(vec3 v){return vec3(lit8(v.r),lit8(v.g),lit8(v.b));}
 // Three unrelated periods, so no patch of mud repeats within sight.
 float broad(vec2 p){
  return texture(field,vec3(p*vec2(.00071,.00098),.55)).r*.44+texture(field,vec3(mat2(.84,.54,-.54,.84)*p*vec2(.0019,.0025),.21)).r*.34+texture(field,vec3(mat2(.31,.95,-.95,.31)*p*.0057,.83)).r*.22;
@@ -169,6 +175,9 @@ void main(){
  float local=1.-smoothstep(mix(.335,.45,show),mix(.46,.49,show),max(abs(geo.x-.5),abs(geo.y-.5)));
  local=min(local,1.-smoothstep(mix(1700.,3300.,show),mix(3700.,4300.,show),length(en)));
  float n0=tile(q*.0012),n1=tile(q*.013),n2=texture2D(noiseTex,q*.071).g,n3=texture2D(noiseTex,q*.37).b;
+ // From the ship the grain of the ground is far below a pixel and would only read as speckle.
+ float aboard=show*smoothstep(1500.,2600.,alt);
+ n1=mix(n1,.5,aboard*.75);n2=mix(n2,.5,aboard);n3=mix(n3,.5,aboard);
  // Meander the waterline so it never reads as a ruled edge.
  offshore+=(texture(field,vec3(en.y*.00092,.3,.2)).r-.5)*30.+(texture(field,vec3(en.y*.0061,.6,.2)).r-.5)*9.;
  // Wet surfaces: Gulf, tidal channels and flooded flats.
@@ -186,29 +195,85 @@ void main(){
  float sheet=local*(1.-plan.r)*(1.-smoothstep(.05,.3,plan.g))*(1.-plan.b)*smoothstep(-150.,-260.,offshore)*smoothstep(.50,.60,n0*.75+n1*.25+.05*(n2-.5))*smoothstep(230.,420.,length((q-vec2(60.,-70.))*vec2(.8,1.)));
  inland=max(inland,sheet*.8*(1.-show));
  float wet=max(mix(regionWater*(1.-coastal*smoothstep(-260.,-60.,offshore)*step(offshore,0.)*.0),max(gulf,inland),local),gulf*coastal);
+  // Signed metres outside the pad's poured corner, traced from the second drone.
+ float poured=max(max(dot(q-vec2(-114.,7.),vec2(-.367,.930)),dot(q-vec2(-150.,-40.),vec2(-.793,.609))),
+  max(max(dot(q-vec2(-150.,-40.),vec2(-.882,-.471)),dot(q-vec2(-80.,-175.),vec2(-.45,-.893))),max(q.x-70.,q.y-90.)));
  // The measured flats replace the photograph wherever the programme looks at them.
- float mapped=0.;vec4 lie=vec4(0.);
+ float mapped=0.,edge=0.,pool=0.,droning=0.;vec4 lie=vec4(0.),wider=vec4(0.),around=vec4(0.);
  if(show>.5&&alt<16000.){
-  vec2 w=q+(vec2(texture(field,vec3(q*.0052,.3)).r,texture(field,vec3(q*.0052,.7)).r)-.5)*26.+(vec2(texture(field,vec3(q*.021,.2)).r,texture(field,vec3(q*.021,.6)).r)-.5)*7.;
+  // A metre or two of wander keeps the traced edges from reading as drawn.
+  vec2 w=q+(vec2(texture(field,vec3(q*.0061,.3)).r,texture(field,vec3(q*.0061,.7)).r)-.5)*9.+(vec2(texture(field,vec3(q*.026,.2)).r,texture(field,vec3(q*.026,.6)).r)-.5)*4.;
   vec2 m=(w-vec2(${SPAN[0].toFixed(1)},${SPAN[1].toFixed(1)}))/${SPAN[2].toFixed(1)};
   vec2 rim=min(m,1.-m);
-  mapped=smoothstep(.0,.05,min(rim.x,rim.y))*smoothstep(-130.,-220.,offshore)*(1.-smoothstep(.05,.3,plan.r))*smoothstep(125.,190.,length(q*vec2(.8,1.)));
-  lie=texture2D(flats,m);
-  float far=smoothstep(500.,1500.,alt);
-  if(far>0.){
-   vec2 k=(q+(w-q)*2.2-vec2(${LAND[0].toFixed(1)},${LAND[1].toFixed(1)}))/${LAND[2].toFixed(1)},edge=min(k,1.-k);
-   float on=smoothstep(.0,.12,min(edge.x,edge.y))*smoothstep(-90.,-200.,offshore)*(1.-smoothstep(.05,.3,plan.r));
-   vec4 more=texture2D(country,k);more.a=more.r;
-   lie=mix(lie,more,far);mapped=mix(mapped,on,far);
+  mapped=smoothstep(.0,.05,min(rim.x,rim.y))*smoothstep(-130.,-220.,offshore);
+  // At liftoff the ground round the pad is still the photograph's. Later the trace runs right up to the concrete.
+  mapped*=laid>.5?1.-smoothstep(.05,.3,plan.r):tide<.5?(1.-smoothstep(.05,.3,plan.r))*smoothstep(125.,190.,length(q*vec2(.8,1.))):smoothstep(-1.,3.,poured);
+  // Liftoff, the two drones of the later shots (told apart by exposure), and the camera over the ring.
+  // The tower-side camera that watched the booster home keeps the ground traced from its own stand.
+  float homeward=step(length(eye.xz-vec2(-225.7,-239.6)),6.);
+  // Likewise the drone at the tower head, whose grading below must not spill into the other catch shots.
+  droning=tide*step(length(eye.xz-vec2(-30.,-150.)),70.);
+  float page=laid>.5?3.:tide<.5?0.:landTone.r>.6?2.:1.;
+  lie=texture(flats,vec3(m,page));
+  vec4 wide=texture(flats,vec3(m,page),2.2);
+  // Past a kilometre on liftoff day the ground comes from the climbing camera's longer view.
+  vec2 torn2=(vec2(texture(field,vec3(q*.011,.15)).r,texture(field,vec3(q*.011,.85)).r)-.5)*26.;
+  vec2 mw=(w+torn2-vec2(${WIDE[0].toFixed(1)},${WIDE[1].toFixed(1)}))/${WIDE[2].toFixed(1)},rimw=min(mw,1.-mw);
+  // That is all that lies past the earlier frame's top edge, or was hidden in it by the launch cloud.
+  float ragged=(broad(q*2.)-.5)*120.,past=smoothstep(-130.,40.,w.x+w.y*.33-840.+ragged);
+  float long0=page<.5&&homeward<.5?max(past,smoothstep(190.,90.,w.y+ragged)*smoothstep(400.,500.,w.x)):0.;
+  if(long0>0.){
+   lie=mix(lie,texture(flats,vec3(mw,4.)),long0);
+   wide=mix(wide,texture(flats,vec3(mw,4.),2.2),long0);
   }
-  vec4 wide=mix(texture2D(flats,m,2.6),texture2D(country,(w-vec2(${LAND[0].toFixed(1)},${LAND[1].toFixed(1)}))/${LAND[2].toFixed(1)},1.4),smoothstep(500.,1500.,alt));
-  lie=mix(lie,wide,.62);
+  vec2 m0=(q-vec2(${SPAN[0].toFixed(1)},${SPAN[1].toFixed(1)}))/${SPAN[2].toFixed(1)};
+  lie.a=texture(flats,vec3(m0,page)).a*(1.-long0);
+  mapped=mix(mapped,smoothstep(.0,.04,min(rimw.x,rimw.y))*smoothstep(-45.,-85.,offshore),long0);
+  around=texture(flats,vec3(m,page),1.3);
+  if(long0>0.)around=mix(around,texture(flats,vec3(mw,4.),1.3),long0);
+  // From high up the wider country takes over, shaded as broad tones over the photograph.
+  float aloft=smoothstep(500.,1500.,alt);
+  if(aloft>0.){
+   vec2 k=(q+(w-q)*2.6-vec2(${LAND[0].toFixed(1)},${LAND[1].toFixed(1)}))/${LAND[2].toFixed(1)},side=min(k,1.-k);
+   float on=smoothstep(.0,.12,min(side.x,side.y))*smoothstep(-90.,-200.,offshore)*(1.-smoothstep(.05,.3,plan.r));
+   wider=texture2D(country,k);wider.a=wider.r;
+   vec4 soft2=texture2D(country,(w-vec2(${LAND[0].toFixed(1)},${LAND[1].toFixed(1)}))/${LAND[2].toFixed(1)},1.4);soft2.a=soft2.r;
+   wider=mix(wider,soft2,.45);
+   mapped=mix(mapped,on,aloft);
+  }
   mapped*=known;
-  float pool=mix(lie.r,lie.a,tide);
-  pool=smoothstep(.16,.86,pool+(n2-.5)*.16+(broad(q*3.)-.5)*.5);
-  // Standing water follows the low, grey ground of the photograph and stays off the scrub.
-  float low=smoothstep(.62,.44,luma+(n2-.5)*.10);
-  wet=mix(wet,pool*mix(1.,mix(.45,1.,low)*mix(1.,.15,smoothstep(500.,1500.,alt)),local),mapped);
+  // Edges stay one pixel wide at any range.
+  float level=lie.r+((n2-.5)*.34+(broad(q*3.)-.5)*.3)*(1.-aloft*.5),soft=clamp(fwidth(lie.r)*.7,.07,.5);
+  if(tide<.5&&laid<.5&&homeward<.5){
+   vec2 lie2=vec2(dot(q,vec2(.82,.57)),dot(q,vec2(-.57,.82)))+(vec2(tile(q*.0026),tile(q*.0026+.3))-.5)*160.;
+   float bank=texture2D(noiseTex,lie2*vec2(.0014,.0062)).r*.65+texture2D(noiseTex,lie2*vec2(.0051,.019)+.2).r*.35;
+   level-=smoothstep(.56,.66,bank)*.75*smoothstep(380.,700.,q.x)*smoothstep(520.,900.,q.y);
+  }
+  float water=smoothstep(.5-soft,.5+soft,level);
+  pool=smoothstep(.15,.45,lie.g)*water;
+  // The pale wet rim that every shore carries.
+  edge=smoothstep(.03,.3,wide.r)*(1.-water)*(1.-smoothstep(.2,.55,lie.g));
+  if(aloft>0.){
+   float lying=smoothstep(.22,.80,mix(wider.r,wider.a,tide)+(n2-.5)*.16+(broad(q*3.)-.5)*.5);
+   float low=smoothstep(.62,.44,luma+(n2-.5)*.10);
+   water=mix(water,lying*mix(1.,mix(.45,1.,low)*.15,local),aloft);
+  }
+  wet=mix(wet,water,mapped);
+ }
+ // Past the traced sheet, lagoons and islands stand out to the horizon.
+ float farScrub=0.;
+ if(show>.5&&alt<1500.){
+  vec2 f=(q+(vec2(texture(field,vec3(q*.0017,.4)).r,texture(field,vec3(q*.0017,.8)).r)-.5)*130.+(vec2(tile(q*.0011),tile(q*.0011+.37))-.5)*(tide<.5?140.:520.)-vec2(${FAR[0].toFixed(1)},${FAR[1].toFixed(1)}))/${FAR[2].toFixed(1)};
+  vec4 faraway=texture2D(farMap,f);
+  vec2 v=tide<.5?faraway.rg:faraway.ba;
+  float on=(1.-mapped)*known*smoothstep(-90.,-200.,offshore)*step(max(abs(f.x-.5),abs(f.y-.5)),.497);
+  float say=clamp(v.x*2.-1.,-1.,1.);
+  // Ragged shores: broad noise carves bays and islands out of the traced shapes.
+  float torn=(broad(q*.9+7.)-.5)*1.3+(broad(q*3.7)-.5)*.8;
+  wet=mix(wet,say>0.?smoothstep(.30,.62,say+torn)*.92:0.,min(1.,abs(say)*1.3)*on);
+  // Marsh country breaks into ponds and threads of water.
+  wet=max(wet,v.y*on*(1.-smoothstep(.006,.030,abs(texture2D(noiseTex,(q+(tile(q*.0021)-.5)*500.)*.00041).r-.5))));
+  farScrub=v.y*on;
  }
  float isGulf=max(mix(smoothstep(0.,2600.,en.x-900.),gulf,local),gulf*coastal);
  // Relief lighting from the elevation model plus invented dune hummocks.
@@ -221,7 +286,7 @@ void main(){
  float hx=tile((q+e.xy)*.021)*2.6+tile((q+e.xy)*.013)*1.8+texture2D(noiseTex,(q+e.xy)*.071).g*.55;
  float hz=tile((q+e.yx)*.021)*2.6+tile((q+e.yx)*.013)*1.8+texture2D(noiseTex,(q+e.yx)*.071).g*.55;
  float rough=local*mid*(1.-plan.r)*(1.-smoothstep(.1,.5,plan.g))*(.35+.65*plant)*(1.-smoothstep(-34.,-6.,offshore)*.8);
- normal=normalize(normal+vec3(h0-hx,0.,h0-hz)/e.x*rough*.30);
+ normal=normalize(normal+vec3(h0-hx,0.,h0-hz)/e.x*rough*(1.-.85*mapped)*.30);
  // Albedo.
  vec3 aerial=pow(max(vec3(0.),raw-.035),vec3(2.05));
  aerial=mix(vec3(dot(aerial,vec3(.3,.59,.11))),aerial,1.22)*vec3(.66,.625,.545);
@@ -269,11 +334,20 @@ void main(){
  float slabby=0.;
  // Pale poured concrete round the tower, as the drone sees it.
  if(show>.5&&tide>.5&&landTone.r>.75&&landTone.r<.85&&landTone.a>.65){
-  vec2 e0=normalize(vec2(-83.,257.)),e1=normalize(vec2(-50.,62.)),e2=normalize(vec2(-191.,-91.)),e3=normalize(vec2(34.,-218.));
-  float inside=max(max(dot(q-vec2(-127.,7.),e0),dot(q-vec2(-189.,-43.),e1)),max(dot(q-vec2(-98.,-234.),e2),dot(q-vec2(-98.,-234.),e3)));
-  slabby=smoothstep(2.,-2.,inside+3.*(n1-.5));
-  apron=max(apron,slabby);
-  paved=vec3(.47,.44,.395)*(.90+.12*id+.16*(n2-.5))*(1.-.16*stain)*(1.-.14*joint)*(1.-.35*scorch);
+  slabby=smoothstep(1.,-1.,poured+(tile(q*.027+.13)-.5)*7.+(tile(q*.11+.57)-.5)*2.6);
+  apron=slabby;
+  paved=vec3(.74,.71,.68)*(.96+.045*id+.10*(n2-.5))*(1.-.10*stain)*(1.-.08*joint)*(1.-.35*scorch);
+  // Red dust and water have stained the concrete in blotches, and trucks have looped across it.
+  float tan_=smoothstep(.46,.68,tile(q*.0065+.11)*.6+tile(q*.023+.47)*.4);
+  paved=mix(paved,paved*vec3(.84,.72,.60),tan_*.55);
+  // Damp patches and rust lie in small hard edged blots, thickest along the broken rim.
+  float blot_=smoothstep(.60,.66,tile(q*.031+.19)*.55+tile(q*.097+.71)*.45)*smoothstep(.35,.62,tile(q*.0051+.63));
+  float brink=1.-smoothstep(0.,9.+14.*tile(q*.021),-poured);
+  paved*=mix(vec3(1.),vec3(.66,.58,.50),max(blot_*.7,brink*smoothstep(.32,.6,tile(q*.043+.8))));
+  float loop_=min(abs(length(q-vec2(40.,-95.))-55.),min(abs(length((q-vec2(-20.,-120.))*vec2(1.,1.4))-48.),abs(length(q-vec2(120.,20.))-70.)));
+  float tyre=max(1.-smoothstep(.5,.5+max(.7,px),abs(loop_-1.6)),0.)*smoothstep(.34,.58,tile(q*.019+.29));
+  paved*=1.-.34*tyre;
+  paved*=mix(vec3(1.),vec3(1.50,1.36,1.38),step(eye.z,-200.));
  }
  // Highway 4, drawn from the baked distance ramp.
  float road=(1.-plan.g/.94)*15.*step(.004,plan.g)+99.*step(plan.g,.004);
@@ -299,24 +373,105 @@ void main(){
   town=smoothstep(.024,.018,town)*smoothstep(900.,1300.,alt)*smoothstep(.10,.03,max(0.,raw.r-raw.b));
   soil=mix(soil,mix(bare,soil*vec3(.62,.60,.56),keep),local);
  }
+ soil=mix(soil,vec3(.075,.074,.052),farScrub*.85);
  if(mapped>.0){
-  // Every island, ridge and channel edge comes from the aerial photograph; the measured map
-  // only fills in beyond its frame and says where the water stood that day.
-  float bush=mix(smoothstep(.30,.62,lie.g+(n2-.5)*.30+(n1-.5)*.24),veg,local);
-  float smear=broad(q);
-  lie.b=mix(lie.b,mix(.30+.34*smoothstep(.45,.88,sheen),smoothstep(.36,.88,sheen),smoothstep(900.,1300.,alt)),local);
-  vec3 c=mix(vec3(.175,.135,.098),vec3(.345,.322,.285),smoothstep(.12,.48,lie.b));
-  c=mix(c,vec3(.62,.565,.48),smoothstep(.55,.95,lie.b));
-  c*=(.66+.62*smear+.12*(n1-.5)+.10*(n3-.5)*near)*mix(1.,.62+.62*smoothstep(.30,.86,sheen),local*(.25+.75*smoothstep(900.,1300.,alt)));
-  vec3 leaf=mix(vec3(.060,.062,.037),vec3(.118,.108,.062),smoothstep(.35,.68,n1*.6+n0*.5));
-  c=mix(c,leaf*(.74+.5*n2),bush*.93);
-  // Foam-white salt line where the water ends.
-  float tideline=mix(lie.r,lie.a,tide);tideline=smoothstep(.12,.34,tideline)*(1.-smoothstep(.40,.55,tideline));
-  c=mix(c,vec3(.60,.575,.53),tideline*.55*(1.-bush*.5));
-  float aloft=smoothstep(500.,1500.,alt);
-  c=mix(c,(c*vec3(1.16,1.,.80)+vec3(.010,.006,.0))*mix(2.5,1.7,bush),aloft);
-  soil=mix(soil,c,mapped);
-  soil=mix(soil,pow(midRaw,vec3(2.2))*vec3(.95,1.,1.06)*1.5,town);
+  float smear=broad(q),aloft=smoothstep(500.,1500.,alt);
+  // Grey mud, tan sand and pale shell, as the camera saw them.
+  float tone=clamp(lie.b+(smear-.5)*.16+(n1-.5)*.06,0.,1.);
+  float dawn=1.-step(.5,tide);
+  vec3 c=mix(vec3(.120,.092,.064),mix(vec3(.270,.247,.212),vec3(.280,.280,.268),dawn),smoothstep(.10,.50,tone));
+  c=mix(c,vec3(.395,.322,.245),smoothstep(.50,.72,tone));
+  c=mix(c,vec3(.600,.548,.455),smoothstep(.72,.93,tone));
+  c*=.90+.22*smear+.10*(n1-.5)+.13*(n2-.5)*mid+.20*(n3-.5)*near;
+  float cover=smoothstep(.10,.86,lie.g+((n2-.5)*.36+(n1-.5)*.24)*(1.-aloft*.6));
+  // Grass stands in streaks along the shore, with pale mud showing between them.
+  float marsh=smoothstep(.12,.40,lie.g)*(1.-smoothstep(.62,.95,lie.g));
+  vec2 run=vec2(q.x+(tile(q*.0021)-.5)*75.+q.y*.07,q.y);
+  float streak=texture2D(noiseTex,run*vec2(.0060,.0008)).r*.6+texture2D(noiseTex,run*vec2(.021,.0028)+.37).r*.4;
+  float tuft=texture2D(noiseTex,q*.21).r*.6+texture2D(noiseTex,q*.67).g*.4;
+  vec3 leaf=mix(vec3(.050,.054,.033),vec3(.118,.108,.060),smoothstep(.32,.68,n1*.5+n0*.5));
+  leaf=mix(leaf,vec3(.150,.118,.066),smoothstep(.55,.80,smear)*.6);
+  leaf*=.72+.56*mix(.5,tuft,1.-smoothstep(.6,3.,px));
+  // Winter saltmeadow from above: near black clumps, rusty and grey-green patches among them.
+  float patchy=texture2D(noiseTex,q*.031+.19).r*.65+texture2D(noiseTex,q*.093).g*.35;
+  vec3 winter=mix(vec3(.112,.130,.114),vec3(.205,.204,.170),smoothstep(.36,.66,patchy));
+  winter=mix(winter,vec3(.200,.172,.135),smoothstep(.55,.72,texture2D(noiseTex,q*.012+.63).r)*.7);
+  winter*=mix(1.,.55+.9*tuft,1.-smoothstep(.8,4.,px));
+  float morning=dawn*(1.-step(.5,laid));
+  leaf=mix(leaf,vec3(dot(leaf,vec3(.33)))*2.5+vec3(0.,.006,-.003),dawn*(1.-morning)*.8);
+  leaf=mix(leaf,winter,morning);
+  // Open mud dries in long streaks, drifts in tone, and stays wet in a thin ring round each island.
+  vec2 lee=vec2(dot(q,vec2(.34,.94)),dot(q,vec2(-.94,.34)))+(vec2(tile(q*.0031),tile(q*.0031+.5))-.5)*120.;
+  float dry1=texture2D(noiseTex,lee*vec2(.0011,.0085)).r*.55+texture2D(noiseTex,lee*vec2(.0042,.034)+.41).r*.45;
+  float open=morning*(1.-min(1.,cover*1.6))*(1.-smoothstep(.05,.3,lie.a));
+  c*=1.+open*((dry1-.5)*1.15*(1.-smoothstep(3.,9.,px))+(broad(q*.55+5.)-.5)*.45);
+  c=mix(c,c*vec3(1.07,.99,.89),open*smoothstep(.45,.70,broad(q*1.3+11.)));
+  float halo=smoothstep(.04,.30,around.g)*(1.-smoothstep(.10,.45,lie.g))*morning;
+  c=mix(c,c*vec3(.60,.62,.64),halo*(.5+.7*patchy));
+  cover*=mix(1.,.35+1.3*smoothstep(.36,.60,streak+(tuft-.5)*.4*near),marsh);
+  c=mix(c,leaf,min(1.,mix(cover,cover*.45+smoothstep(.05,.85,around.g+(patchy-.5)*.3)*.55,morning))*.95);
+  c=mix(c,vec3(.47,.42,.32)*(.85+.3*n2),marsh*smoothstep(.575,.64,streak+(n2-.5)*.08)*.85);
+  c=mix(c,vec3(.062,.056,.038),marsh*smoothstep(.39,.31,streak)*.6);
+  // Faint drainage threads on the open mud.
+  float vein=abs(texture2D(noiseTex,q*.0047+vec2(tile(q*.011),tile(q*.011+.5))*.09).r-.5);
+  c*=1.-.16*(1.-smoothstep(.004,.016,vein))*(1.-cover)*(1.-smoothstep(1.,4.,px));
+  c=mix(c,vec3(.58,.545,.470),edge*.72*mix(1.,.15+.6*smoothstep(.5,.72,broad(q*7.+2.)),dawn*(1.-step(.5,laid))*(1.-tide))*mix(1.,smoothstep(.50,.74,broad(q*5.3+9.))*.85,droning));
+  // From the tower head the near flat is grey tan, darker in broad patches where the tide has just left.
+  float drone=droning;
+  if(drone>0.){
+   vec2 torn3=(vec2(tile(q*.0047),tile(q*.0047+.5))-.5)*60.;
+   float damp=smoothstep(.47,.60,broad((q+torn3)*4.6+13.)*.62+broad((q+torn3)*11.)*.38);
+   // The corner nearest the drone is still wet through.
+   vec2 near2=(q+torn3*1.6-vec2(145.,160.))/vec2(115.,85.);
+   damp=max(damp,smoothstep(1.5,.6,length(near2))*.9);
+   float open2=drone*(1.-min(1.,cover*1.4))*(1.-smoothstep(.05,.3,lie.a));
+   float g2=dot(c,vec3(.3,.59,.11));
+   c=mix(c,vec3(g2)*vec3(1.03,1.,.95),open2*.45);
+   c*=1.-open2*(.22+.42*damp);
+   c*=1.-.24*drone*min(1.,cover*1.6);
+  }
+  // Gravel shoulders and a bright crown on the road.
+  float road=lie.a;
+  c=mix(c,vec3(.50,.44,.36)*(.9+.2*n2+.12*(n3-.5)*near),smoothstep(.12,.45,road));
+  c=mix(c,vec3(.90,.86,.76),smoothstep(.55,.82,road));
+  if(aloft>0.){
+   float bush=mix(smoothstep(.30,.62,wider.g+(n2-.5)*.30+(n1-.5)*.24),veg,local);
+   float silt=mix(wider.b,smoothstep(.36,.88,sheen),local);
+   vec3 high=mix(vec3(.175,.135,.098),vec3(.345,.322,.285),smoothstep(.12,.48,silt));
+   high=mix(high,vec3(.62,.565,.48),smoothstep(.55,.95,silt));
+   high*=(.66+.62*smear+.12*(n1-.5)+.10*(n3-.5)*near)*mix(1.,.62+.62*smoothstep(.30,.86,sheen),local);
+   vec3 heath=mix(vec3(.060,.062,.037),vec3(.118,.108,.062),smoothstep(.35,.68,n1*.6+n0*.5));
+   high=mix(high,heath*(.74+.5*n2),bush*.93);
+   float tideline=smoothstep(.12,.34,mix(wider.r,wider.a,tide))*(1.-smoothstep(.40,.55,mix(wider.r,wider.a,tide)));
+   high=mix(high,vec3(.60,.575,.53),tideline*.55*(1.-bush*.5));
+   high=(high*vec3(1.16,1.,.80)+vec3(.010,.006,.0))*mix(2.5,1.7,bush);
+   // From the ship the flats are smooth tan brown with soft darker stains, cut by a few thin channels.
+   // Smooth noise only: contours of the grainy tile read as speckle from here.
+   float up=smoothstep(1500.,2600.,alt);
+   vec3 bent=vec3(q+(vec2(tile(q*.0009),tile(q*.0009+.5))-.5)*420.,0.);
+   float damp1=smoothstep(.45,.64,broad(q*.42+31.)*.65+broad(q*1.6)*.35)*(1.-bush);
+   float cut=abs(texture(field,vec3(bent.xy*.00040,.71)).r-.5);
+   float runs=(1.-smoothstep(.004,.016,cut))*(1.-bush*.6);
+   high=mix(high,high*vec3(.66,.66,.67),damp1*.7*up);
+   high=mix(high,vec3(.062,.070,.062),runs*.7*up);
+   high*=1.+(broad(q*3.1+7.)-.5)*.34*up*(1.-bush);
+   high*=mix(vec3(1.),vec3(1.04,.99,.93),up);
+   c=mix(c,high,aloft);
+  }
+  // Through the steam only strong tones survive: islands and the scrub beyond the shore stand darker.
+  if(laid>.5){
+   c*=1.-mapped*(.74*smoothstep(.05,.45,lie.g)-.08*smoothstep(.75,.95,lie.b));
+   // Drying streaks still read through the steam.
+   vec2 lee2=vec2(dot(q,vec2(.57,.82)),dot(q,vec2(-.82,.57)))+(vec2(tile(q*.0031),tile(q*.0031+.5))-.5)*110.;
+   float run2=texture2D(noiseTex,lee2*vec2(.0006,.0055)).r*.55+texture2D(noiseTex,lee2*vec2(.0022,.018)+.41).r*.45;
+   float open3=mapped*(1.-smoothstep(.05,.3,lie.g));
+   c*=1.-open3*(.40*smoothstep(.47,.64,run2)+.30*smoothstep(.48,.66,broad(q*1.9+23.))-.10);
+   // The wet line inside the beach catches the sun in pieces.
+   float shine=edge*smoothstep(.54,.66,texture2D(noiseTex,q*.021).r*.6+texture2D(noiseTex,q*.083).g*.4);
+   c=mix(c,vec3(1.1,1.08,1.02),shine*.8*mapped);
+  }
+ soil=mix(soil,c,mapped);
+  soil=mix(soil,pow(midRaw,vec3(2.2))*vec3(.95,1.,1.06)*1.5,town*mix(1.-mapped,1.,aloft));
  }
  soil=mix(soil,paved,slabby);
  if(show>.5&&landTone.r>2.){soil=mix(vec3(dot(soil,vec3(.3,.59,.11))),soil,.3);}
@@ -325,7 +480,6 @@ void main(){
  if(show>.5){float g=dot(soil,vec3(.3,.59,.11));soil=mix(vec3(.105,.098,.086),soil,landTone.w)*landTone.rgb;
   // Old channels and wash lines break up the open flats.
   if(alt>900.&&landTone.r<.5)soil*=.80+.40*smoothstep(.25,.75,broad(q*.55)*.8+broad(q*2.3+17.)*.2);}
- float navy=0.;
  float shadow=shadowAt();
  float cloudy=1.-.72*cloudAt(q)*smoothstep(0.,1.,alt*.0+1.)*(1.-smoothstep(16000.,30000.,length(q)));
  // The launch cloud blocks the sun before it thins.
@@ -335,13 +489,6 @@ void main(){
   float blob=length(vec2(max(0.,abs(s.x)-reach*.86)/30.,s.y/(16.+age*2.6)))+(n1-.5)*.8;
   cloudy*=1.-.78*smoothstep(1.25,.55,blob)*smoothstep(0.,2.,age)*(1.-smoothstep(16.,33.,age));
  }
- if(show>.5&&landTone.r<.45&&landTone.a>.75){
-  // Seen from above, the launch cloud throws three ragged shadows, placed where the footage has them.
-  vec4 blot[3]=vec4[3](vec4(-430.,-80.,265.,320.),vec4(140.,-450.,310.,185.),vec4(110.,-860.,205.,190.));
-  float fray=(broad(q*2.2)-.5)*1.15+(broad(q*7.+40.)-.5)*.55,dim=0.;
-  for(int i=0;i<3;i++){vec2 b=abs((q-blot[i].xy)/blot[i].zw);dim=max(dim,smoothstep(1.03,.93,pow(dot(b*b*b,vec2(1.)),.3333)+fray*.62));}
-  cloudy*=1.-.93*dim;navy=dim;
- }
  float sunlit=shadow*cloudy;
  vec3 beam=sunThrough(0.,sun.y);beam=mix(beam,vec3(dot(beam,vec3(.3,.59,.11))),.45)*4.45*.318*1.12;
  vec3 dome=vec3(.085,.115,.155);
@@ -350,7 +497,12 @@ void main(){
  if(mapped>.0){
   vec3 hv=normalize(sun-d);vec2 hs=hv.xz/max(.05,hv.y);
   float sheen=(exp(-dot(hs,hs)/.10)*.30+exp(-dot(hs,hs)/.55)*.13)*(.45+1.1*smoothstep(.38,.62,broad(q+900.)))*(1.-smoothstep(400.,1500.,alt));
-  dry+=vec3(1.,.97,.92)*sheen*sunlit*mapped*(1.-smoothstep(.25,.6,lie.g))*smoothstep(.12,.5,lie.b)*.62;
+  dry+=vec3(1.,.97,.92)*sheen*sunlit*mapped*(1.-smoothstep(.25,.6,lie.g))*smoothstep(.12,.5,lie.b)*(1.-smoothstep(.2,.6,lie.a))*.62;
+ }
+ // Seen from the last camera the near flat is grey tan, stained where it is still wet.
+ if(show>.5&&droning>.5&&landTone.r<.6){
+  float stain=smoothstep(.36,.62,texture2D(noiseTex,q*vec2(.0042,.011)).r*.6+texture2D(noiseTex,q*.027).g*.4);
+  dry*=mix(vec3(1.),mix(vec3(.50,.50,.51),vec3(.80,.76,.71),stain),mapped*(1.-smoothstep(.2,.55,lie.g)));
  }
  vec3 col=dry;
  if(wet>.002){
@@ -391,10 +543,26 @@ void main(){
   // Turbid lagoon water shows its bed.
   vec3 lagoon=mix(aerial*.42+vec3(.012,.020,.024),vec3(.040,.058,.064),.45);
   body=mix(body,lagoon,local*(1.-gulf));
+  // Over the traced shallows the bed is one grey-green silt, olive where weed grows in it.
+  // The second drone looks down into clear shallow channels.
+  float clear=tide*step(.6,landTone.r);
+  body=mix(body,mix(mix(vec3(.036,.049,.043),vec3(.082,.106,.088),clear),vec3(.105,.098,.040),pool),mapped*(1.-gulf));
   body*=beam*sun.y*mix(1.,sunlit,.8)*1.6+dome*1.6;
   if(show>.5&&alt>5000.){float g=dot(body,vec3(.3,.59,.11));body=mix(body,mix(vec3(g),vec3(.10,.17,.24),.35),.62*(1.-isGulf));}
   vec3 water=mix(body,above,fresnel);
-  if(show>.5){float g=dot(water,vec3(.3,.59,.11));water=mix(water,vec3(.90,1.,1.08)*(min(g,.60)*mix(1.,landTone.g,.75)*mix(1.,.55,mapped)+.02),(1.-isGulf)*.85)*mix(vec3(1.),seaTone,isGulf);}
+  // Seen from high over the flats, their shallows look like wet silt more than sky.
+  float silt=mapped*(1.-tide)*smoothstep(.2,.6,-d.y);
+  if(show>.5){float g=dot(water,vec3(.3,.59,.11));water=mix(water,mix(vec3(.90,1.,1.08),vec3(1.08,1.08,.84),silt)*(min(g,.60)*mix(1.,landTone.g,.75)*mix(1.,.55,mapped)+.02),(1.-isGulf)*.85)*mix(vec3(1.),seaTone,isGulf);}
+  water=mix(water,water*vec3(1.13,1.11,.74),pool*silt);
+  // At the catch the lagoon is a pale green grey, brightest in a broad soft sheen off to the left.
+  if(show>.5&&droning>.5&&landTone.r<.6){
+   vec2 gap=(q-vec2(380.,800.))/vec2(420.,800.);
+   water*=mix(vec3(1.),vec3(1.20,1.16,1.08)+vec3(.55,.46,.36)*exp(-dot(gap,gap)),mapped*(1.-isGulf)*(1.-pool));
+  }
+  // Weed beds and silt leave the shallow pools uneven.
+  water*=1.+pool*silt*((texture2D(noiseTex,q*.012).r-.5)*.6+(texture2D(noiseTex,q*.047).g-.5)*.25);
+  // The sea off the launch site shows teal from the ship.
+  if(show>.5)water*=mix(vec3(1.),vec3(.88,1.16,.98),isGulf*smoothstep(1500.,2600.,alt)*(1.-smoothstep(7000.,12000.,alt)));
   // Sun glitter from the slope distribution.
   vec3 hv=normalize(sun-d);
   vec2 hs=hv.xz/max(.05,hv.y)+slope;
@@ -402,7 +570,9 @@ void main(){
   float facets=exp(-dot(hs,hs)/var)/(3.14159*var);
   float spec=facets*(.02+.98*pow(1.-max(0.,dot(sun,hv)),5.))/(4.*max(.12,cosv)*pow(max(.2,hv.y),4.));
   water+=sunThrough(0.,sun.y)*4.45*min(spec,9.)*sunlit;
-  if(mapped>0.&&alt<1500.){vec2 gs=hv.xz/max(.05,hv.y);water*=mix(1.,.72,mapped*tide);water+=mapped*(1.-gulf)*sunlit*vec3(1.,.985,.95)*(exp(-dot(gs,gs)/.012)*4.5+exp(-dot(gs,gs)/.05)*.85+exp(-dot(gs,gs)/.24)*.20)*(.75+.5*broad(q*2.));}
+  if(mapped>0.&&alt<1500.){vec2 gs=hv.xz/max(.05,hv.y);water*=mix(1.,.72,mapped*tide);water+=mapped*(1.-gulf)*(1.-.86*tide*step(landTone.r,.6))*sunlit*vec3(1.,.985,.95)*(exp(-dot(gs,gs)/.012)*4.5*mix(.30+2.6*smoothstep(.46,.64,texture2D(noiseTex,q*vec2(.0065,.017)).r*.6+texture2D(noiseTex,q*.061).r*.4),1.,max(tide,smoothstep(2.,6.,px)))+exp(-dot(gs,gs)/.05)*.85+exp(-dot(gs,gs)/.24)*.20)*(.75+.5*broad(q*2.))*(1.-.8*pool*(1.-tide));}
+  // The banks right of the pad take the low sun unevenly, in long soft bands.
+  // They stay a soft blue grey: shallow water over mud, never a mirror.
   if(coastal>.01&&gulf>.0){
    // Breakers. Each bar trips its own sets, and a crest exists only where a set is breaking.
    float along=en.y,foam=0.,face=0.;
@@ -466,8 +636,6 @@ void main(){
   float lip=smoothstep(1.4+px,.0,abs(offshore+swash-1.))*smoothstep(.3,.6,texture(field,vec3(q*.05,.3)).r);
   col=mix(col,vec3(.72)*(beam*.6*sunlit+dome),lip*.8*(1.-smoothstep(.6,2.6,px)));
  }
- // Only blue skylight reaches the ground under the launch cloud.
- col=mix(col,dot(col,vec3(.33))*vec3(.15,.38,1.0)+vec3(.0,.002,.009),navy*.9);
  if(show>.5&&alt>5000.){
   float g=dot(col,vec3(.3,.59,.11));
   col=mix(col,mix(vec3(g)*vec3(1.04,1.,1.),vec3(.045,.085,.18),.30),.66*(1.-isGulf)*(1.-smoothstep(45000.,60000.,alt)));
@@ -490,15 +658,203 @@ void main(){
   col=mix(col,rim*mix(.62,.94,smoothstep(1500.,12000.,t)),air*(1.-smoothstep(.10,.42,-d.y)));
  }
  float fade=(1.-smoothstep(11000.,17000.,alt))*(1.-smoothstep(38000.,72000.,length(q)));
+ // The morning of the launch a soft band of marine haze lies on the far coast. It is thickest a little
+ // under the horizon and thins out both into the sky above and the country below.
+ if(show>.5&&tide<.5){
+  float high=smoothstep(200.,330.,alt)*(1.-smoothstep(1500.,3000.,alt)),under=max(0.,-d.y-.014);
+  col=mix(col,vec3(.27,.33,.39),.9*exp(-under*under/.00045-under/.05)*high);
+  fade*=mix(1.,smoothstep(.0075,.0180,-d.y),high);
+ }
+ // The tower-head drones see the ground round the pad as red tan earth, darker where it is still wet.
+ if(show>.5&&tide>.5&&landTone.r>.75&&landTone.r<.85&&landTone.a>.65&&landTone.a<.75){
+  float round_=smoothstep(520.,260.,length(q-vec2(40.,-60.))+(tile(q*.0016)-.5)*170.)*(1.-slabby)*(1.-smoothstep(.1,.5,wet))*(1.-smoothstep(.15,.5,lie.g));
+  float soak=smoothstep(.50,.68,tile(q*.0035+.41)*.6+tile(q*.0092)*.4);
+  float side_=step(eye.z,-200.);
+  vec3 earth_=mix(vec3(.72,.63,.66),vec3(1.02,.93,1.06),side_)*mix(1.,.66,soak)*(1.+(n2-.5)*.22);
+  col*=mix(vec3(1.),earth_,round_);
+ }
+ // The first onboard camera looks into the sun, and the water along the beach throws it back.
+ if(show>.5&&laid<.5&&length(eye-vec3(-19.4,145.8,-8.4))<3.){
+  vec2 at=vec2((gl_FragCoord.x-frame.x*.5)*720./frame.y+640.,720.-gl_FragCoord.y*720./frame.y);
+  vec2 wob=vec2(texture(field,vec3(q*.023,.25)).r,texture(field,vec3(q*.023,.75)).r)-.5;
+  vec4 mark=texture2D(sketch,(at+wob*7.)/vec2(1280.,720.));
+  float inside=step(0.,at.x)*step(at.x,1280.)*step(0.,at.y);
+  float white=smoothstep(.95,1.,min(mark.r,mark.g))*mark.a*inside;
+  float chop=smoothstep(.34,.60,texture2D(noiseTex,q*.043).r*.6+texture2D(noiseTex,q*.17+clock*.004).g*.4);
+  // Scrub keeps its clumps and the wet mud its drift.
+  float dim_=1.-smoothstep(.22,.45,mark.g);
+  float tuft_=texture2D(noiseTex,q*.11).r*.6+texture2D(noiseTex,q*.37).g*.4;
+  float drift=1.+(tuft_-.5)*mix(.14,1.3,dim_)+(tile(q*.0078)-.5)*.2;
+  col=mix(col,seen(min(mark.rgb*255.*drift,vec3(236.))),mark.a*(1.-white)*.86*inside);
+  col=mix(col,vec3(2.4,2.38,2.3),white*(.25+.75*chop));
+ }
+ // The camera over the ring, late in the morning: blue air lies over the left and the distance, the
+ // shallows stay slate, and the sun comes off the water at the top right.
+ if(show>.5&&laid>.5){
+  vec2 at=vec2((gl_FragCoord.x-frame.x*.5)*720./frame.y+640.,720.-gl_FragCoord.y*720./frame.y);
+  float g=dot(col,vec3(.3,.59,.11)),open5=1.-isGulf;
+  // Wet and dry ground in small broken patches.
+  float mottle=(tile(q*.0062)-.5)*.55+(tile(q*.0187+.4)-.5)*.35+(texture2D(noiseTex,vec2(dot(q,vec2(.57,.82)),dot(q,vec2(-.82,.57)))*vec2(.004,.022)).r-.5)*.35;
+  col*=1.+mottle*.7*open5*smoothstep(.12,.45,g);
+  col*=mix(vec3(.80,.94,1.16),vec3(.99,1.,1.02),smoothstep(.12,.55,g));
+  float left=smoothstep(640.,80.,at.x+(at.y-200.)*.35);
+  col=mix(col,vec3(.19,.235,.30),.62*left);
+  col=mix(col,vec3(.25,.33,.44),.45*smoothstep(150.,-20.,at.y)*(1.-smoothstep(800.,1100.,at.x)));
+  vec2 sunny=(at-vec2(1220.,35.))/vec2(380.,150.);
+  float flare=exp(-dot(sunny,sunny));
+  float spark=smoothstep(.50,.70,texture2D(noiseTex,q*vec2(.011,.031)).r);
+  col=mix(col,vec3(.72,.92,1.30),flare*(.66+.34*spark));
+  // The wet lip of the beach catches it in pieces.
+  vec2 lip[8]=vec2[](vec2(1280.,202.),vec2(1240.,207.),vec2(1200.,217.),vec2(1153.,232.),vec2(1113.,253.),vec2(1073.,310.),vec2(1040.,375.),vec2(990.,420.));
+  vec2 off8=at+(vec2(texture(field,vec3(q*.031,.4)).r,texture(field,vec3(q*.031,.8)).r)-.5)*16.;
+  float near8=1e3;
+  for(int i=0;i<7;i++){vec2 e=lip[i+1]-lip[i],w=off8-lip[i];near8=min(near8,length(w-e*clamp(dot(w,e)/dot(e,e),0.,1.)));}
+  float glints=smoothstep(.38,.62,texture2D(noiseTex,q*.027).r*.6+texture2D(noiseTex,q*.09).g*.4);
+  col=mix(col,vec3(.82,.88,.94),smoothstep(5.5,1.,near8)*(.25+.75*glints));
+ }
+ // The far perch at the first catch: the country painted from its two stands, and the sun off it.
+ if(show>.5&&tide<.5&&landTone.r>.5&&landTone.r<.6&&landTone.a>.55&&landTone.a<.65){
+  float first=step(length(eye.xz-vec2(-225.7,-239.6)),6.),second=step(length(eye.xz-vec2(-11.,-313.5)),4.);
+  if(first+second>0.){
+   vec2 wob=vec2(texture(field,vec3(q*.011,.3)).r,texture(field,vec3(q*.011,.8)).r)-.5;
+   // Two sizes of wander fray the painted shores.
+   vec2 fray=vec2(texture(field,vec3(q*.047,.2)).r,texture(field,vec3(q*.047,.7)).r)-.5;
+   vec4 s=perchView[second>.5?1:0]*vec4(q.x+(wob.x*12.+fray.x*3.)*smoothstep(150.,900.,t),1.,q.y+(wob.y*12.+fray.y*3.)*smoothstep(150.,900.,t),1.);
+   vec2 at=vec2(s.x/s.w*.5+.5,.5-s.y/s.w*.5);
+   float inside=step(0.,s.w)*smoothstep(0.,.02,min(min(at.x,1.-at.x),min(at.y,1.-at.y)))*(1.-slabby);
+   vec3 paint=texture(flats,vec3(at.x,(at.y+second)*.5,5.),-.6).rgb;
+   float waterish=smoothstep(.02,.09,paint.b-paint.r);
+   // Scrub and mud broken fine on the ground, and finer ripple on the water.
+   vec2 r=vec2(dot(q,vec2(.93,.37)),dot(q,vec2(-.37,.93)));
+   float fine=texture2D(noiseTex,r*vec2(.0061,.0093)).g,mid_=texture2D(noiseTex,r*vec2(.0017,.0029)+.41).r;
+   paint*=1.+(1.-waterish)*((fine-.5)*.55+(mid_-.5)*.5)+waterish*(fine-.5)*.12;
+   // From the first stand the country against the light is darker and bluer.
+   paint*=mix(vec3(1.),vec3(.70,.78,.90),first);
+   // From the second the same light has washed it to silver: little colour is left in the flats.
+   paint=mix(paint,vec3(dot(paint,vec3(.3,.59,.11)))*vec3(1.,1.06,1.13)+.035,.8*second*(1.-waterish));
+   vec3 ground_=seen(min(paint*255.,vec3(236.)));
+   // The sun stands over one bearing: its road on the water burns out, broken into sparks at the edges.
+   float az=atan(d.z,d.x)*57.2958,dep=asin(clamp(-d.y,0.,1.))*57.2958;
+   float lobe=exp(-pow((az-68.)/8.,2.))*exp(-pow((dep-3.)/(dep>3.?2.1:1.8),2.));
+   // Glitter: short bright dashes lying level, dense at the heart of the road and thinning outward.
+   // They are cut by bearing and depth, so they stay the same size however far the water lies.
+   float spark=texture2D(noiseTex,vec2(az*.014,dep*.066)+clock*.0016).g,grit=texture2D(noiseTex,vec2(az*.034,dep*.19)-clock*.0031).g;
+   // The burnt heart of it is the lens's (column.js); the water keeps only its sparks.
+   float glare=clamp(smoothstep(.66,.8,grit)*sqrt(lobe)*(.1+.3*waterish)*(.6+spark*.8),0.,1.);
+   ground_=mix(ground_,vec3(2.2,2.12,1.98),glare*glare*(3.-2.*glare));
+   // A wider sheen of lit water round about it.
+   ground_+=vec3(.06,.065,.07)*exp(-pow((az-68.)/17.,2.))*exp(-pow((dep-3.)/5.,2.))*(.15+waterish)*(.2+spark*1.6);
+   // Land and sky meet in a band of haze.
+   float low=max(0.,-d.y);
+   ground_=mix(ground_,mix(wall[3],wall[5],clamp(gl_FragCoord.x/frame.x,0.,1.)),exp(-low*low/.00016)*wallOn.x*.9);
+   col=mix(col,ground_,inside);
+  }
+ }
+ // The two drones of the later shots see the country as it was painted from where they stood.
+ if(show>.5&&tide>.5&&landTone.r>.75&&landTone.r<.85&&landTone.a>.65&&landTone.a<.75){
+  float second=step(eye.z,-200.),first=step(-40.,eye.z)*step(150.,eye.x)*step(eye.x,340.);
+  if(first+second>0.){
+   vec2 wob=vec2(texture(field,vec3(q*.011,.3)).r,texture(field,vec3(q*.011,.8)).r)-.5;
+   vec4 s=padView[second>.5?1:0]*vec4(q.x+wob.x*5.,0.,q.y+wob.y*5.,1.);
+   vec2 at=vec2(s.x/s.w*.5+.5,.5-s.y/s.w*.5)*vec2(1280.,720.);
+   float top=second>.5?95.:340.,rows=second>.5?625.:380.;
+   float inside=step(0.,s.w)*smoothstep(-260.,-60.,min(at.x,1280.-at.x))*step(top,at.y)*smoothstep(0.,10.,top+rows-at.y);
+   vec2 sheet=vec2(clamp(1279.-abs(1279.-abs(at.x-1.))+1.,1.,1279.),at.y-top+second*380.)*1.6/2048.;
+   // The sheet rides as the last layer of the traced flats: no texture unit is left for another.
+   vec3 paint=texture(flats,vec3(sheet,6.),-.7).rgb;
+   float tuft_=texture2D(noiseTex,q*.093).r*.6+texture2D(noiseTex,q*.31).g*.4;
+   float grain=1.+(tuft_-.5)*.34*(1.-smoothstep(1.,4.,px))+(tile(q*.0061)-.5)*.16;
+   // The first drone's marsh: scrub in ragged dashes lying along the shore, thicker in some stands
+   // than others, and pale scrapes between. All of it is laid on the ground, so it holds in parallax.
+   if(first>.5){
+    vec2 r=vec2(dot(q,vec2(.996,-.087)),dot(q,vec2(.087,.996)))+wob*34.;
+    float green=smoothstep(-.035,.035,paint.g-paint.r*.985),dry_=1.-smoothstep(-.02,.025,paint.b-paint.r);
+    mat2 turn=mat2(.91,.41,-.41,.91);
+    float stand=texture2D(noiseTex,r*vec2(.00062,.00027)+.37).r*.6+texture2D(noiseTex,r.yx*.00041).g*.4;
+    float dash=texture2D(noiseTex,r*vec2(.0046,.0017)).r*.55+texture2D(noiseTex,turn*r*vec2(.0089,.0041)+.53).g*.45;
+    float fine=texture2D(noiseTex,r*vec2(.0131,.0083)+.21).g;
+    float scrub_=smoothstep(.55,.67,dash+(stand-.5)*.6+(fine-.5)*.35)*dry_*(.35+.65*green);
+    float scrape=smoothstep(.60,.76,texture2D(noiseTex,r*vec2(.0037,.0006)+.71).r+(stand-.5)*-.4+(fine-.5)*.2)*dry_;
+    grain=1.+(tuft_-.5)*.2*(1.-smoothstep(1.,4.,px))+(fine-.5)*.3*dry_+(stand-.5)*.24*dry_;
+    paint=mix(paint,paint*vec3(.60,.69,.60),scrub_*.85);
+    paint=mix(paint,paint*vec3(1.22,1.15,1.06)+vec3(.02),scrape*.6);
+    // The morning's thin haze takes some of the colour out of the marsh.
+    paint=mix(vec3(dot(paint,vec3(.3,.59,.11))),paint,.78)*1.035;
+   }
+   col=mix(col,seen(min(paint*255.*grain,vec3(230.))),inside*(1.-slabby));
+  }
+  // Its concrete is grey and grubby: old washes, patched bays and the dirt of the work.
+  if(first>.5&&slabby>0.){
+   float dirt=(broad(q*9.)-.5)*.5+(tile(q*.019+.61)-.5)*.45+(texture2D(noiseTex,q*.0083).g-.5)*.3;
+   float g_=dot(col,vec3(.3,.59,.11));
+   // Warm and pale in the morning sun, stained brown where water has stood.
+   float rusty_=smoothstep(.50,.74,tile(q*.0085+.37)*.6+tile(q*.031+.13)*.4);
+   col=mix(col,mix(col,vec3(g_),.45)*vec3(.89,.86,.81)*(1.+dirt*.55)*mix(vec3(1.),vec3(.74,.67,.58),rusty_),slabby);
+  }
+  // In these views land and sky meet in haze, unevenly, with no ruled line.
+  float low=max(0.,-d.y)*(1.+(broad(vec2(atan(d.x,d.z)*140.,d.y*2600.))-.5)*.7);
+  col=mix(col,mix(wall[3],wall[5],clamp(gl_FragCoord.x/frame.x,0.,1.))*.995,exp(-low*low/.00022)*wallOn.x);
+ }
+ // The perch's second look: dark brown country in long soft stripes, blue air along the horizon.
+ if(show>.5&&tide<.5&&landTone.r>.2&&landTone.r<.3&&landTone.a>.65&&landTone.a<.75){
+  vec2 at=gl_FragCoord.xy/frame;
+  at=vec2((at.x-.5)*frame.x/frame.y*720.+640.,(1.-at.y)*720.);
+  // The stripes run away to one point far off to the left.
+  vec2 off=at-vec2(-420.,236.);
+  float turn_=atan(off.y,off.x),run_=log(length(off)+1.);
+  float band=texture2D(noiseTex,vec2(turn_*1.5,run_*.045)).r*.65+texture2D(noiseTex,vec2(turn_*3.9+.37,run_*.08)).g*.35;
+  float fine=texture2D(noiseTex,q*.0061).g*.5+texture2D(noiseTex,q*.0019+.3).r*.5;
+  float deep=smoothstep(300.,470.,at.y);
+  // No bright flats or surf so close to the pad.
+  col=min(col,vec3(.13,.115,.095));
+  float g_=dot(col,vec3(.3,.59,.11));
+  col=mix(vec3(g_),col,.55)*mix(vec3(.80,.86,.80),vec3(.66,.63,.58),deep)*(1.+(fine-.5)*.7);
+  // Dark wet strips, and pale tracks between them.
+  col*=1.-.45*smoothstep(.56,.40,band)*deep;
+  col=mix(col,vec3(.150,.125,.100),smoothstep(.635,.70,band+(fine-.5)*.03)*smoothstep(380.,450.,at.y)*smoothstep(1.,.35,abs(at.y-540.)/220.)*.75);
+  // Blue air lies along the horizon in ragged sheets.
+  float low=max(0.,-d.y),rag=texture2D(noiseTex,vec2(at.x*.0006,at.y*.0075)).r*.6+texture2D(noiseTex,vec2(at.x*.0021,at.y*.021)+.4).g*.4;
+  col=mix(col,vec3(.125,.165,.205),clamp(.95*exp(-low*low/.0042)*(1.+(rag-.5)*1.5),0.,1.));
+ }
+ // From the tower head late on: the far bank and road, the glare on the lagoon, and shores turned
+ // pinkish by the lower light.
+ if(show>.5&&tide>.5&&landTone.r>.40&&landTone.r<.45&&landTone.a>.73&&landTone.a<.75){
+  vec2 wob=vec2(texture(field,vec3(q*.011,.3)).r,texture(field,vec3(q*.011,.8)).r)-.5;
+  vec4 s=padView[2]*vec4(q.x+wob.x,0.,q.y+wob.y,1.);
+  vec2 at=vec2(s.x/s.w*.5+.5,.5-s.y/s.w*.5)*vec2(1280.,720.);
+  // Its sheet reaches 60 pixels past the picture on the left and 360 on the right, where the other
+  // frames look.
+  float inside=step(0.,s.w)*smoothstep(2.,70.,min(at.x+60.,1640.-at.x))*smoothstep(1000.,890.,at.y);
+  vec4 paint=texture(flats,vec3(clamp(at+vec2(60.,0.),vec2(1.),vec2(1699.,899.))*1.2/2048.,7.),-.7);
+  float tuft_=texture2D(noiseTex,q*.093).r*.6+texture2D(noiseTex,q*.31).g*.4;
+  float grain=1.+(tuft_-.5)*.4*(1.-smoothstep(1.,4.,px))+(tile(q*.0061)-.5)*.14;
+  float lum=dot(col,vec3(.3,.59,.11));
+  col=mix(col,col*vec3(1.10,1.035,1.02),smoothstep(lit8(78.),lit8(110.),lum)*(1.-smoothstep(.12,.62,wet))*(1.-smoothstep(1500.,4000.,t)));
+  col=mix(col,seen(min(paint.rgb*255.*grain,vec3(230.))),paint.a*inside);
+  // The far country loses its blue in the haze and runs into the very tone the sky has there.
+  float low=max(0.,-d.y);
+  col=mix(col,vec3(dot(col,vec3(.3,.59,.11)))*vec3(.98,1.,1.02),.55*exp(-low/.07));
+  vec2 uv=gl_FragCoord.xy/frame;
+  uv=vec2((uv.x-.5)*min(1.,frame.x/frame.y*.5625)+.5,1.-uv.y);
+  vec2 g=clamp((uv*vec2(1280.,720.)-30.)/vec2(1220.,540.),0.,1.)*2.;
+  vec3 ga=vec3((g.x-1.)*(g.x-2.)*.5,g.x*(2.-g.x),g.x*(g.x-1.)*.5),gb=vec3((g.y-1.)*(g.y-2.)*.5,g.y*(2.-g.y),g.y*(g.y-1.)*.5);
+  vec3 above=vec3(0.);
+  for(int i=0;i<9;i++)above+=wall[i]*ga[i%3]*gb[i/3];
+  col=mix(col,max(above,vec3(0.))/(1.-vignette*dot(uv-.5,uv-.5)),exp(-low*low/.0005)*wallOn.x);
+ }
  gl_FragColor=vec4(col,fade);
 }`
-export function landscape(scene, uniforms, compact) {
+export function landscape(scene, uniforms, compact, renderer) {
   const n = compact ? 160 : 288
   uniforms.sea = { value: seaTile() }
   const g = screenGround()
+  const paint = groundMaps(uniforms, renderer)
   Object.assign(uniforms, {
-    flats: { value: flatsMap() },
     country: { value: landMap() },
+    padView: { value: padViews() },
+    perchView: { value: perchViews() },
+    // The corner fall-off the sky lifts itself by.
+    vignette: uniforms.edge,
     tide: { value: 0 },
     laid: { value: 0 },
     known: { value: 1 },
@@ -518,6 +874,10 @@ export function landscape(scene, uniforms, compact) {
   )
   mesh.frustumCulled = false
   mesh.renderOrder = -20
+  // Only a broadcast shot looks at the painted maps, and they must be there when it does.
+  mesh.onBeforeRender = () => {
+    if (uniforms.show.value > 0.5) paint()
+  }
   scene.add(mesh)
   return mesh
 }
@@ -565,7 +925,7 @@ export function scrub(scene, uniforms, compact) {
       side: T.DoubleSide,
       vertexShader:
         height +
-        `attribute vec4 seed;uniform sampler2D siteMap,fineMap;uniform mat4 shadowView;uniform float clock,drop;uniform vec2 around;
+        `attribute vec4 seed;uniform sampler2D siteMap,fineMap;uniform float show,tide;uniform vec4 landTone;uniform mat4 shadowView;uniform float clock,drop;uniform vec2 around;
    varying vec4 lit;varying vec3 tone,world;varying float up;
    void main(){
     // The field tiles around the view, so density goes where the camera can see it.
@@ -574,7 +934,9 @@ export function scrub(scene, uniforms, compact) {
     float rim=1.-smoothstep(L*.36,L*.49,max(abs(q.x-around.x),abs(q.y-around.y)));
     vec2 en=mat2(.40,-.9165,-.9165,-.40)*q,uv0=en/1898.+vec2(.471,.502);
     float cover=textureLod(siteMap,uv0,1.).b;
-    float keep=step(seed.z*.62+.10,cover)*rim;
+    float keep=step(seed.z*.62+.10,cover)*rim*(1.-step(.5,show)*step(.5,tide)*step(.6,landTone.r)*step(landTone.r,.85));
+    // Seen from the tower head late on, the near flat is bare mud.
+    keep*=1.-step(.5,show)*step(.5,tide)*step(.40,landTone.r)*step(landTone.r,.45)*step(.73,landTone.a);
     float bush=step(.93,seed.w);
     // Stands of tall cordgrass and low grazed patches, tens of metres across.
     float stand=.5+.5*sin(q.x*.061+2.1*sin(q.y*.043))*sin(q.y*.052+1.7*sin(q.x*.037));

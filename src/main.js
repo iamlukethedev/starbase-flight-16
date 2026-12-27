@@ -4,8 +4,9 @@ const engineAudio = new Soundscape()
 import { init } from './world'
 import { Pilot, clamp, sample } from './mission'
 import { Broadcast } from './broadcast'
-import { BroadcastSound } from './broadcast-sound'
+import { BroadcastSound, prepareSound } from './broadcast-sound'
 import { Overlay, overlayState } from './overlay'
+import { startLater, later } from './later'
 const castAudio = new BroadcastSound()
 const $ = (id) => document.getElementById(id),
   qa = (q) => document.querySelectorAll(q)
@@ -52,6 +53,9 @@ function load() {
         requestAnimationFrame(() => {
           running = true
           $('loader').hidden = true
+          startLater()
+          const tune = () => prepareSound() || later(tune)
+          later(tune)
         })
       })
     })
@@ -98,6 +102,8 @@ function go(t) {
         ? new Broadcast(t.v)
         : new Pilot(menu ? -8 : t, manual)
   document.body.classList.toggle('live', live())
+  // Free flight has a sound engine of its own, begun with its first flight.
+  if (sound && !live()) engineAudio.start()
   frame.hidden = !live()
   document.querySelector('main').hidden = !menu
   document.body.classList.toggle('playing', !menu)
@@ -131,8 +137,8 @@ $('audio').onclick = () => {
   sound = !sound
   heard = true
   if (sound) {
-    engineAudio.start()
     castAudio.start()
+    if (!live()) engineAudio.start()
   }
   hear(game.telemetry(), !dialog.open)
   $('audio').innerHTML = muteIcon()

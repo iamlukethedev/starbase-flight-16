@@ -6,7 +6,7 @@ An independent 3D interpretation of the December 21–22, 2026 Starship mission.
 
 ## Play
 
-**Launch broadcast** is the default. It replays the mission as a live webcast: ten minutes 20 seconds, cut shot for shot like the public coverage, with the same camera positions, telemetry graphics, clock and radio callouts timed to match. You take the controls for both catches. Chapters along the timeline jump to any part. The scenes, graphics, sound and voices are all made for this project; no footage or audio from the coverage is included. Two things are left out on purpose: the spectators and the channel's own captions and badges.
+**Launch broadcast** is the default. It replays the mission as a live webcast: ten minutes 20 seconds, cut shot for shot like the public coverage, with the same camera positions, telemetry graphics, clock and radio callouts timed to match. You take the controls for both catches. Chapters along the timeline jump to any part. The scenes, graphics, sound and voices are all made for this project; no footage or audio from the coverage is included. The spectators in the split screen are invented, generic figures.
 
 **Free flight**, Booster catch and Ship catch are the original game. A free flight takes 3 minutes 27 seconds at 1×. The displayed mission clock advances faster than simulation time on long coasts. The rate control cycles through 1×, 2×, 4× and 0.5×.
 
@@ -27,7 +27,7 @@ npm run dev -- --host 127.0.0.1
 
 Open http://127.0.0.1:5193. Run `npm test` for the mission and controls tests. Run `npm run build` to produce the static site in dist. The Vercel configuration uses Vite.
 
-The broadcast lives in `src/broadcast.js` (shot list and timing), `src/shots.js` (measured camera and vehicle positions) and `src/director.js` (cameras).
+The broadcast lives in `src/broadcast.js` (shot list and timing), `src/shots.js` (measured camera and vehicle positions) and `src/director.js` (cameras). `src/finish.js` holds each shot's exposure and colour, the `*view.js` files paint what single shots show, and `src/later.js` prepares coming shots in idle moments.
 
 The optional review scripts use Google Chrome through Playwright with the development server running on port 5193.
 
