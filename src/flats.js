@@ -1552,32 +1552,30 @@ function padMap() {
     tone.addColorStop((y - 340) / 380, color)
   g.fillStyle = tone
   g.fillRect(0, -20, 2048, 640)
-  // Small scrapes and wet threads all over the middle ground, long across the view and never alike.
+  // Scrapes and wet threads over the middle ground, long and thin across the whole view.
   let own = 977
   const die = () => (own = (own * 16807) % 2147483647) / 2147483647
-  for (let i = 0; i < 760; i++) {
+  for (let i = 0; i < 330; i++) {
     const side = i % 2,
       y = 250 + die() ** 1.15 * 560,
       x = die() * 2000 - 40,
-      long = 30 + die() ** 2 * 260,
+      long = 160 + die() ** 1.5 * 900,
       kind = die(),
-      lean = 0.03 + die() * 0.06,
-      thick = 1.2 + die() * die() * (y - 180) * 0.018
+      lean = side ? die() * 0.03 : 0.02 + die() * 0.04,
+      thick = 1 + die() * die() * (y - 180) * 0.016
     const color =
       kind < 0.34
         ? side
-          ? 'rgba(172,160,140,.66)'
-          : 'rgba(132,116,94,.5)'
+          ? 'rgba(164,150,128,.5)'
+          : 'rgba(142,126,104,.5)'
         : kind < 0.55
-          ? 'rgba(86,78,70,.55)'
-          : kind < 0.93
-            ? 'rgba(84,92,64,.6)'
-            : 'rgba(96,112,126,.75)'
+          ? 'rgba(86,78,70,.42)'
+          : 'rgba(82,92,64,.5)'
     mark(
       side,
       `${x},${y} ${x + long * 0.34},${y + long * lean * 0.3 + (die() - 0.5) * 12} ${x + long * 0.68},${y + long * lean * 0.7 + (die() - 0.5) * 12} ${x + long},${y + long * lean}`,
       color,
-      0.6,
+      1.1,
       thick,
     )
   }
@@ -1587,13 +1585,13 @@ function padMap() {
     const side = i % 2,
       y = 40 + die() * 165,
       x = die() * 2000 - 60,
-      long = 40 + die() ** 2 * 380
+      long = 140 + die() ** 1.6 * 1100
     mark(
       side,
       `${x},${y} ${x + long * 0.5},${y + (die() - 0.5) * 5} ${x + long},${y + (die() - 0.4) * 6}`,
       die() < 0.6 ? 'rgba(68,90,96,.62)' : 'rgba(170,186,204,.55)',
       0.8,
-      1.2 + die() * die() * y * 0.04,
+      0.9 + die() * die() * y * 0.03,
     )
   }
   for (const [side, t, w] of [
@@ -1695,15 +1693,15 @@ function padMap() {
   // Ragged ground at every size: tussocks, rust weed, bare tan and damp hollows, browner to the left
   // and nearer the pad. One path to a colour, so that the softening is paid once.
   for (const [color, n, soft, left, right] of [
-    ['rgba(64,58,42,.5)', 1300, 0.7, 1, 0.8],
-    ['rgba(128,92,70,.42)', 1000, 1, 1, 0.35],
-    ['rgba(176,156,126,.42)', 1000, 0.8, 0.55, 1],
-    ['rgba(112,108,72,.45)', 900, 1.2, 0.6, 1],
+    ['rgba(64,60,42,.4)', 900, 0.7, 1, 0.8],
+    ['rgba(128,100,76,.3)', 260, 1, 1, 0.35],
+    ['rgba(170,152,124,.32)', 260, 0.8, 0.55, 1],
+    ['rgba(100,102,68,.38)', 420, 1.2, 0.6, 1],
     ['rgba(96,76,62,.34)', 130, 7, 1, 0.5],
     ['rgba(172,150,122,.3)', 110, 7, 0.7, 1],
     // The left of the picture is the more broken ground.
-    ['rgba(52,46,32,.6)', 900, 0.5, 1, 0],
-    ['rgba(186,166,134,.5)', 700, 0.5, 1, 0],
+    ['rgba(52,48,32,.5)', 700, 0.5, 1, 0],
+    ['rgba(178,160,130,.36)', 260, 0.7, 1, 0],
   ]) {
     const big = soft > 5
     const dots = []

@@ -731,11 +731,13 @@ export function init(canvas, ready) {
     const opening = s.cast?.id === 'pad'
     // Each gives back what it hid before the other takes over.
     const rising = s.cast?.id === 'drone'
-    if (!opening) unbuilt(false)
+    // The drone's look at the caught booster is painted too, the booster with it.
+    const steeped = s.cast?.id === 'catch' && s.v >= 418.65 && s.v < 432.22
+    if (!opening && !steeped) unbuilt(false)
     if (!climbing) unseen(false)
     if (!rising) sleeved(false)
     unseen(climbing)
-    unbuilt(opening)
+    unbuilt(opening || steeped)
     sleeved(rising)
     frosted(rising && s)
     dune(s)

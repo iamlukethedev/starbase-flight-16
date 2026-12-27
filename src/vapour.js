@@ -3,7 +3,7 @@ import { group } from './models'
 
 // Vented gas round the caught ship: a thin trail from its foot across the tower in the morning
 // shots, small wisps between arm and ship in the late ones. It moves with broadcast time only.
-function puff() {
+export function puff() {
   const c = document.createElement('canvas')
   c.width = c.height = 64
   const g = c.getContext('2d')
@@ -36,18 +36,7 @@ export function vapour(body) {
       color: 0xa3abb6,
       late: 0x5f6b7a,
       thick: 0.72,
-      alpha: (v) => step(573.5, 575.5, v) * (1 - 0.8 * step(582, 586, v)) * (1 - step(588, 589.4, v)),
-    },
-    {
-      from: [-11.8, 126.8, 14.8],
-      to: [-7.4, 130, 11.6],
-      size: [2.6, 6.4],
-      count: 9,
-      period: 3.4,
-      color: 0x7d858c,
-      late: 0x7d858c,
-      thick: 0.75,
-      alpha: (v) => (v < 605.45 ? 0 : 1),
+      alpha: (v) => step(573.5, 575.5, v) * (1 - step(580, 583.5, v)),
     },
   ].map((s) => ({
     ...s,

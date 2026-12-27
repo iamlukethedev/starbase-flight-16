@@ -122,19 +122,24 @@ const glitter = table(`
 409 61 -1.7 3.2 1 1.4
 415 61 -1.8 4.5 .9 .7
 418.6499 61 -1.8 4.5 .9 .4
-418.65 76 -4.8 8 3 .9
-422 76 -4.8 8.5 3.2 1.25
-425 69 -5.3 8 3.8 1.35
-427 64.6 -5.5 7 4.2 1.35
-432.2 59 -5.5 7 3.8 1.1`)
+418.65 74 -4.6 5 2.2 .9
+422 73.6 -4.6 5 2.4 1.2
+425 66.4 -5.1 7 3.6 1.4
+427 62.6 -5.3 6.6 3.8 1.35
+430 56 -5.5 5.4 3.8 1.25
+432.2 52.4 -5.5 5 3.8 1.15`)
+// How far the country has slid round to the left since its chart was traced, in degrees.
+const slid = table('418.65 0|422 0|425 7|427 11.4|432.2 17')
 // Ground colours: the dark country, its rust patches, far off, pale flats, the dark bank, and water
 // far and near.
 const country = table(`
 396 50 51 46  64 60 52  66 80 88  140 144 142  40 45 47  118 136 148  88 104 114
 409 50 51 46  64 60 52  66 80 88  146 149 146  40 45 47  122 140 150  90 106 116
 418 86 88 83  106 102 91  92 108 118  168 170 163  56 62 64  130 152 166  104 122 132
-422 108 110 102  128 126 116  128 146 154  176 177 169  72 76 74  132 152 168  112 132 148
-427 120 126 124  142 144 138  134 150 158  182 186 183  80 88 90  126 146 164  106 126 144`)
+422 124 123 113  150 146 134  118 134 142  176 176 166  66 69 66  120 136 150  100 116 130
+425 112 113 106  136 135 127  112 126 135  170 171 163  66 70 68  108 122 136  94 107 121
+427 106 108 103  128 128 121  108 122 132  158 159 153  70 76 77  98 110 122  90 102 114
+430 108 110 106  128 128 123  104 118 128  150 151 146  74 81 84  86 97 108  80 91 103`)
 // How strongly the country is mottled, and how far the right of it lies in shade.
 const grain = table('418 1 0|418.6499 1 0|418.65 .35 1|432.2 .3 1')
 // How far the picture sits below where the camera would put it, in its own 720-line pixels.
@@ -376,12 +381,21 @@ void main(){
   ground=mix(ground,mix(land[5],land[3],.25),max(silver*.75,bands*.8));
   float flats=map.g;
   vec3 sand=land[3]*(1.+(mid-.5)*.34+(small-.5)*.2*fine(g/26.));
-  sand=mix(sand,water,smoothstep(.03,.004,vein)*fine(g/90.)*.8);
+  // From the second stand the gutters are lost in the glare.
+  sand=mix(sand,water,smoothstep(.03,.004,vein)*fine(g/90.)*.8*(1.-side));
   sand=mix(sand,land[0],smoothstep(.6,.72,fbm(q2*3.3+61.))*.45);
   // Wind and tide have combed the flats into long soft streaks, duller close under the camera.
   vec2 comb=vec2(dot(g,vec2(.8,.6))/420.,dot(g,vec2(-.6,.8))/90.)+torn*3.;
   sand=mix(sand,land[0],smoothstep(.42,.7,fbm(comb+13.))*.5*fine(comb*2.));
   sand*=1.-.14*smoothstep(-8.,-19.,el)+(fbm(g/240.+torn)-.5)*.3;
+  if(side>0.){
+   // Mud and shallow water lie over each other there in long level drifts.
+   vec2 lie=vec2(az*.16+torn.x*1.4,uv.y*26.+torn.y*2.);
+   float drift=fbm(lie*vec2(1.,1.)+5.),film=fbm(lie*vec2(1.7,2.6)+31.);
+   sand*=mix(1.,.72+.56*drift,side);
+   sand=mix(sand,land[4]*1.25,smoothstep(.56,.70,film)*.42*side);
+   sand=mix(sand,land[3]*1.16,smoothstep(.60,.74,drift)*.5*side);
+  }
   ground=mix(ground,sand,flats);
   ground=mix(ground,land[4]*(1.+(mid-.5)*.3),map.b);
   // On the left the small pools only glint through the grass.
@@ -392,11 +406,11 @@ void main(){
   ground=mix(ground,vec3(.7,.73,.74)*(.86+.28*fbm(vec2(az*.7+torn.x,uv.y*240.))),canal*.9);
   // To the right in the second picture lies darker sea and marsh, under its own blue air.
   float shade=side*smoothstep(4.,17.,ra+(fbm(vec2(el*.7,az*.1))-.5)*10.);
-  vec3 dusk=mix(vec3(.21,.2,.17),vec3(.28,.33,.35),smoothstep(-13.,-3.,el));
+  vec3 dusk=mix(vec3(.21,.2,.18),vec3(.31,.38,.42),smoothstep(-13.,-2.5,el));
   // Long slanting banks in the marsh.
-  dusk*=1.+(fbm(vec2(az*.16+el*.9,el*.5-az*.02)*2.3)-.5)*.5*smoothstep(-5.,-11.,el);
+  dusk*=1.+(fbm(vec2(az*.16+el*.9,el*.5-az*.02)*2.3)-.5)*.34*smoothstep(-5.,-11.,el);
   dusk*=1.+(fbm(vec2(az*.2+el*.5,uv.y*55.))-.5)*.2;
-  dusk*=1.+(noise(vec2((el+az*.34)*2.1+torn.x*3.,az*.16))-.5)*.5*smoothstep(-4.,-9.,el);
+  dusk*=1.+(noise(vec2((el+az*.34)*2.1+torn.x*3.,az*.16))-.5)*.26*smoothstep(-4.,-9.,el);
   ground=mix(ground,dusk,shade);
   // Warm haze that closes to the sky's own colour at the horizon.
   vec3 air=mix(mix(skyL[0],skyM[0],smoothstep(-25.,1.,ra)),skyR[0],cover)*vec3(1.01,1.,.985);
@@ -535,7 +549,7 @@ export function catchView(scene, renderer) {
     uniforms.glit.value.fromArray(g)
     uniforms.shine.value = g[4]
     // The glitter's drift from where it stood when each chart was traced.
-    uniforms.slew.value = (at >= MOVE ? 76 : 70.3) - g[0]
+    uniforms.slew.value = at >= MOVE ? track(slid, at)[0] : 70.3 - g[0]
     // In the lens's own units: the tangent of half the view is one.
     uniforms.drop.value = (track(sag, at)[0] / 360) * Math.tan(19.8 * RAD)
     return covered

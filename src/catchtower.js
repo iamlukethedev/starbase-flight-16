@@ -85,6 +85,22 @@ export function catchTower(body) {
     lay(iron, x, y, 2 + die() * 4.5, 0.22 + die() * 0.18, 1.18, lean)
   }
   lay(edge, -5.75, 44, 1.1, 85, 1.16)
+  // The narrow left face: one bright rail with a dark pierced strip beside it, and above them the
+  // black carriage behind the arms.
+  const side = (mat, x, y, w, h, z = 1.2) => on(weathered, 2, mat, x, y, A + z, w, h, 0.03)
+  const rail = tone(0x968f86),
+    strip = tone(0x5a5650),
+    coal = tone(0x14161a)
+  side(strip, -3.4, 56, 4.6, 112)
+  side(rail, 2.6, 56, 7, 112, 1.24)
+  side(edge, -5.9, 56, 0.7, 112, 1.26)
+  for (let y = 3; y < 111; y += 2.6)
+    side(coal, -3.6 + (die() - 0.5), y, 1.2 + die() * 1.8, 0.8 + die() * 1.1, 1.27)
+  for (let i = 0; i < 26; i++)
+    side(i % 3 ? chalk : wash, die() * 5, 4 + die() * 104, 0.6 + die() * 2, 3 + die() * 12, 1.29)
+  side(coal, 0, 124.5, 11.6, 25, 1.3)
+  for (const y of [113, 126, 137]) side(iron, 0, y, 13.6, 1.1, 1.5)
+  on(weathered, 2, pale, 0, 143.3, A + 2.06, 2 * A, 7.6, 0.06)
   batch(weathered)
 
   // The first catch, from the far perch: no antennas, and the head closed by one plain box that
@@ -133,7 +149,7 @@ export function catchTower(body) {
     // The second drone's first look, over the marsh, has the legs weathered grey and the head's
     // panel dark; from the split screen on both read pale in the sun.
     legs.color.setHex(state === 1 ? 0xb4b6b6 : state === 2 ? 0xdddbd4 : state === 5 ? 0xd0a684 : 0x9a978e)
-    pale.color.setHex(state === 1 ? 0x46494b : 0xc9c8c3)
+    pale.color.setHex(state === 1 ? 0x565e64 : 0xc9c8c3)
     for (const [mat, kept] of cladding) {
       mat.color.copy(kept)
       if (state === 1) mat.color.multiply(dulled)

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { group } from './models'
+import { puff } from './vapour'
 
 // The last wide view, seen long and close: ship, tower head, hoist and arm drawn to the outlines of
 // the broadcast picture. Every part is real geometry standing where the drone's view at 612 puts it,
@@ -104,8 +105,8 @@ function tower({ beam, plate }) {
     back = [624, -2]
   // Uprights draw together downward, as the drone looks along them.
   const pt = ([x, near], y) => [x + ((320 - x) / 13900 + 0.011) * (y - 300), y, near]
-  beam(pt(front, 180), pt(front, bottom), 26, [33, 42, 47])
-  beam(pt(right, 187), pt(right, bottom), 29, [36, 44, 49])
+  beam(pt(front, 180), pt(front, bottom), 26, [43, 53, 60])
+  beam(pt(right, 187), pt(right, bottom), 29, [46, 56, 63])
   beam(pt(left, 283), pt(left, bottom), 20, BRACE)
   beam(pt(back, 250), pt(back, bottom), 14, DEEP)
   for (const y of [300, 640, 965, 1290])
@@ -118,14 +119,14 @@ function tower({ beam, plate }) {
       const y0 = Math.max(top, levels[i - 1]),
         y1 = levels[i],
         half = (y0 + y1) / 2
-      beam(pt(a, y1), pt(b, y1), 9, tone)
+      beam(pt(a, y1), pt(b, y1), 7, tone)
       // Four short diagonals to a cell leave a wide six-sided opening in the middle.
       for (const [from, to] of [
         [a, mid(inset)],
         [b, mid(1 - inset)],
       ]) {
-        beam(pt(from, half), pt(to, y0 + 3), 10, tone)
-        beam(pt(from, half), pt(to, y1 - 3), 10, tone)
+        beam(pt(from, half), pt(to, y0 + 3), 7.5, tone)
+        beam(pt(from, half), pt(to, y1 - 3), 7.5, tone)
         const s = from === a ? 1 : -1
         plate(
           [
@@ -183,18 +184,26 @@ function tower({ beam, plate }) {
   const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
   for (const x of [594, 602, 650, 658]) beam([x, 250, 1], [x - 6, bottom, 1], 3, DEEP)
   for (let y = 258; y < bottom; y += 14) beam([594, y, -5], [602, y, -5], 1.5, DEEP)
-  for (let i = 0; i < 260; i++) {
+  for (let i = 0; i < 420; i++) {
     const x = 492 + rnd() * 185,
       y = 300 + rnd() * (bottom - 300),
       w = 5 + rnd() * 17
-    beam([x, y, 1], [x + w, y + (rnd() - 0.5) * 3, 1], 3 + rnd() * 9, i % 3 ? BLACK : DEEP)
+    beam([x, y, 1], [x + w, y + (rnd() - 0.5) * 3, 1], 1.6 + rnd() ** 2 * 9, i % 3 ? BLACK : DEEP)
+    // Wet gratings and handrails catch a spark of sky.
+    if (i % 5 === 0) beam([x, y - 3, 1.6], [x + w * 1.3, y - 4 + rnd() * 3, 1.6], 1.1, [60, 70, 75])
     if (i % 4 === 0) beam([x, y, 1], [x, y - 14 - rnd() * 18, 1], 1.8, BLACK)
   }
   for (const y of levels.slice(2)) {
     beam([492, y - 16, -3.5], [690, y - 15, -5.5], 2.2, DEEP)
     for (let x = 500; x < 690; x += 16) beam([x, y - 16, -4], [x, y - 2, -4], 1.5, DEEP)
   }
-  beam([614, 190, 0], [604, bottom, 0], 30, BLACK)
+  // The hoist way is an open cage with cabinets hung in it here and there.
+  for (const x of [600, 613, 627]) beam([x, 190, 0], [x - 10, bottom, 0], 3.4, BLACK)
+  for (let y = 200; y < bottom; y += 15) {
+    const x = 613 - (y - 190) / 171
+    beam([x - 13, y, 0], [x + 14, y + (rnd() - 0.5) * 14, 0], 2.4, BLACK)
+    if (rnd() < 0.36) beam([x - 8 + rnd() * 10, y, 0.4], [x + rnd() * 12, y, 0.4], 9 + rnd() * 9, BLACK)
+  }
   beam([596, 250, 1], [586, bottom, 1], 5, DEEP)
   beam([640, 250, -8], [640, bottom, -8], 6, DEEP)
   // The catch carriage's two collars.
@@ -272,6 +281,17 @@ function arm({ beam, plate }) {
   beam([78, 402, k], [470, 408, 4], 8, BLACK)
   for (let x = 88; x < 460; x += 27) beam([x, 383, k], [x + 14, 402, k - 0.3], 4.5, BLACK)
   beam([80, 364, k], [300, 366, 5], 2, BLACK)
+  // Daylight along the deck's lip and lower chord shows where it crosses the hull.
+  beam([74, 374, k + 0.4], [470, 378, 4.4], 2.4, [44, 52, 56])
+  beam([78, 399, k + 0.4], [470, 405, 4.4], 1.6, [26, 31, 34])
+  for (let x = 176; x < 306; x += 9)
+    beam([x, 368 - ((x * 7) % 5), k + 0.4], [x + 5, 368, k + 0.4], 2 + ((x * 3) % 7), x % 4 ? BLACK : STEEL)
+  for (const [x, y] of [
+    [196, 470],
+    [232, 498],
+    [286, 486],
+  ])
+    beam([x, 406, k], [x + 16, y, k - 0.6], 7, BLACK)
   for (let x = 82; x < 470; x += 11)
     beam([x, 364 + (x > 300 ? 2 : 0), k - (x > 300 ? 2 : 0)], [x, 378, k - (x > 300 ? 2 : 0)], 1.8, BLACK)
   for (const [x, top, wide, tall] of [
@@ -410,7 +430,8 @@ float grit(vec2 p){
 vec3 linear(vec3 c){return mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));}
 void main(){
  float x=vPic.x,y=vPic.y;
- vec3 tone=vec3(0.);
+ // Navy steel in the open, black in the shade of the arm.
+ vec3 tone=vec3(5.,7.,9.5)*(1.-smoothstep(376.,384.,y)*(1.-.45*smoothstep(500.,560.,y)))*(1.-.6*x*x);
  float rough=grit(vec2(x*7.,y*.022)),fine=grit(vec2(x*22.,y*.06));
  // The sky down the left of the nose, and a hairline on the left flank.
  tone+=vec3(9.,11.,12.)*exp(-pow((x+.62)/.16,2.))*smoothstep(215.,290.,y)*(1.-smoothstep(330.,420.,y))*(.5+rough);
@@ -422,7 +443,7 @@ void main(){
  // The band: narrow above, wider toward the foot, broken by darker plates.
  float low=smoothstep(735.,790.,y),left=mix(.12,-.24,low)+(rough-.5)*.10;
  float band=smoothstep(left-.03,left+.08,x)*smoothstep(.66,.60,x)*smoothstep(440.,500.,y);
- tone+=vec3(23.,23.,22.)*band*(.25+1.1*grit(vec2(x*4.,y*.017))+.35*fine);
+ tone+=vec3(34.,35.,34.)*band*(.25+1.1*grit(vec2(x*4.,y*.017))+.35*fine);
  tone+=vec3(40.,42.,43.)*exp(-pow((x-.24)/.08,2.)-pow((y-628.)/22.,2.));
  // Ground light on the flank.
  float edge=smoothstep(.68,.74,x)*smoothstep(1.,.93,x)*smoothstep(430.,560.,y);
@@ -447,13 +468,29 @@ function horizon(base) {
       color: new T.Color().setRGB(...tone.map((t) => t / 255), T.SRGBColorSpace),
       fog: false,
     })
+  // Sheds, tanks and parked stages in a ragged row, some of them white.
+  let seed = 71
+  const rnd = () => (seed = (seed * 48271) % 2147483647) / 2147483647
+  const works = Array.from({ length: 62 }, (_, i) => {
+    const x = -520 + rnd() * 930,
+      pale = i % 6 === 0
+    return [
+      x,
+      x + 12 + rnd() * 55,
+      (pale ? 3 + rnd() * 4 : 7 + rnd() ** 2 * 17) * (x < -330 ? 0.5 : 1),
+      2560 + rnd() * 250,
+      (pale ? [128, 138, 144] : [56, 68, 78]).map((t) => t + ((i * 13) % 11) - 5),
+    ]
+  })
   for (const [x0, x1, high, z, tone] of [
-    [204, 360, 122, 2850, [72, 88, 100]],
-    [160, 205, 111, 2856, [68, 83, 95]],
-    [46, 101, 116, 2850, [67, 81, 93]],
-    [10, 400, 33, 2820, [51, 62, 71]],
-    [-225, -78, 17, 2800, [46, 58, 68]],
-    [-430, -392, 14, 2500, [96, 104, 108]],
+    [204, 360, 122, 2850, [70, 85, 97]],
+    [160, 205, 111, 2856, [66, 80, 92]],
+    [46, 101, 116, 2850, [68, 82, 94]],
+    [10, 400, 26, 2820, [57, 70, 81]],
+    // One dark row of sheds joins them all.
+    [-440, 60, 5, 2830, [58, 70, 80]],
+    [-225, -78, 16, 2800, [55, 68, 78]],
+    ...works,
   ]) {
     const o = new T.Mesh(new T.BoxGeometry(x1 - x0, high, 40), flat(tone))
     o.position.set((x0 + x1) / 2, high / 2, z)
@@ -514,6 +551,18 @@ export function lateHead(base) {
     top.add(o)
   }
   const far = horizon(base)
+  // Vapour drifts off the clamp in thin rags, down behind the arm's long strut.
+  const map = puff(),
+    wisps = Array.from({ length: 18 }, (_, i) => {
+      const o = new T.Sprite(
+        new T.SpriteMaterial({ map, color: 0x8a96a0, transparent: true, depthWrite: false, fog: false }),
+      )
+      o.material.rotation = -0.9 + Math.sin(i * 5.1) * 0.5
+      top.add(o)
+      return o
+    }),
+    start = seen(312, 446, 1.5),
+    end = seen(446, 588, -1)
   const right = AHEAD.clone().cross(new T.Vector3(0, 1, 0)),
     shift = new T.Vector3(),
     world = new T.Matrix4()
@@ -530,5 +579,14 @@ export function lateHead(base) {
     base.updateWorldMatrix(true, false)
     far.matrix.copy(world.copy(base.matrixWorld).invert())
     top.matrix.makeTranslation(shift).premultiply(world)
+    wisps.forEach((o, i) => {
+      const u = (v * 0.13 + i * 0.618) % 1,
+        sway = Math.sin(i * 7.7 + v * 0.5)
+      o.position.lerpVectors(start, end, u)
+      o.position.y += sway * 0.7 * (0.4 + u)
+      o.position.addScaledVector(right, Math.cos(i * 4.3) * 1.9)
+      o.scale.set(4 + u * 5 + sway, 1.6 + u * 1.9, 1)
+      o.material.opacity = 0.55 * Math.sin(Math.PI * u) * (0.55 + 0.45 * Math.sin(i * 3.1))
+    })
   }
 }

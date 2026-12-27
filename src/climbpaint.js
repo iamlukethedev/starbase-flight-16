@@ -8,7 +8,7 @@ export { X, Y, W, H }
 const SIZE = [3120, 1920]
 
 const bake = `precision highp float;
-uniform sampler2D base,wet,land,fen,over;uniform vec2 shore[16],ridge[8];uniform int ns,nr;
+uniform sampler2D base,wet,land,fen,over;uniform vec2 shore[16],ridge[8];uniform int ns,nr;uniform vec2 fray;uniform float tight;
 uniform vec3 pond,rim,scrub,pale,field[4],sea[3],foam;varying vec2 at;
 float hash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float noise(vec2 p){
@@ -139,7 +139,7 @@ void main(){
   c=mix(c,vec3(.27,.25,.28)*(.45+1.15*k),d*.85);
   c*=1.+(noise(p*.55)-.5)*.3*d;
  }
- vec4 o=texture2D(over,uvOf(p+w3*.8+w2*.12));
+ vec4 o=texture2D(over,uvOf(p+w3*fray.x+w2*fray.y));
  c=mix(c,o.rgb*(.94+.12*noise(p*.4)),o.a);
  // The smoke's shadow, painted where the low sun laid it.
  if(land3.b>.0){
@@ -167,21 +167,21 @@ void main(){
     // Three breaker rows, each wandering, swelling and torn, with its foam dragging shoreward.
     for(int k=0;k<3;k++){
      float f=float(k);
-     float mid=(k==0?5.:k==1?22.:43.)+(fbm(vec2(u*.016,f*9.+1.))-.5)*(k==0?9.:20.);
-     float half_=(k==0?3.6:k==1?2.6:4.4)*(.25+1.7*noise(vec2(u*.027,f*5.+3.)));
+     float mid=mix(k==0?5.:k==1?22.:43.,k==0?3.:k==1?13.:24.,tight)+(fbm(vec2(u*.016,f*9.+1.))-.5)*(k==0?9.:20.)*(1.-.75*tight);
+     float half_=(k==0?3.6:k==1?2.6:4.4)*(.25+1.7*noise(vec2(u*.027,f*5.+3.)))*(1.-.15*tight);
      float torn=smoothstep(.40,.56,fbm(vec2(u*.03,f*17.+40.))+(k==0?.16:0.))*(.45+.55*smoothstep(.3,.65,noise(q*.19+f*3.)));
      float x=d-mid+(fbm(q*.13+f*7.)-.5)*8.;
      float crest=smoothstep(half_,half_*.35,abs(x-half_*.25))*torn;
      float wash=smoothstep(-24.,-1.,x)*smoothstep(1.,-2.,x)*torn*smoothstep(.45,.72,fbm(vec2(u*.11,d*.05+f)+w3*.12));
-     white=max(white,max(crest*(.62+.5*noise(q*.45)),wash*.62));
+     white=max(white,max(crest*(.62+.5*noise(q*.45)),wash*.62*(1.-.35*tight)));
     }
     float small=smoothstep(.70,.80,fbm(vec2(u*.033,d*.11)+w3*.1))*smoothstep(52.,66.,d)*smoothstep(150.,90.,d);
-    white=max(white,small*.75);
+    white=max(white,small*.75*(1.-tight));
     // Broken water all across the surf zone, ragged at every size.
     float froth=fbm(vec2(u*.055,d*.085)+w2*.09)*.6+noise(q*.3)*.4;
-    white=max(white,smoothstep(.50,.72,froth)*smoothstep(-2.,6.,d)*smoothstep(62.,18.,d)*.82);
-    white=max(white,smoothstep(.62,.8,fbm(vec2(u*.08,d*.16)))*.3*smoothstep(0.,8.,d)*smoothstep(60.,42.,d));
-    c=mix(c,foam,clamp(white,0.,1.));
+    white=max(white,smoothstep(.50,.72,froth)*smoothstep(-2.,6.,d)*smoothstep(62.,18.,d)*.82*(1.-.45*tight));
+    white=max(white,smoothstep(.62,.8,fbm(vec2(u*.08,d*.16)))*.3*smoothstep(0.,8.,d)*smoothstep(60.,42.,d)*(1.-tight));
+    c=mix(c,foam,clamp(white*(1.+.55*tight),0.,1.));
    }
   }
  }
@@ -204,6 +204,8 @@ export function paintings(renderer) {
     ridge: { value: Array.from({ length: 8 }, () => new T.Vector2()) },
     ns: { value: 0 },
     nr: { value: 0 },
+    fray: { value: new T.Vector2() },
+    tight: { value: 0 },
     pond: { value: new T.Vector3() },
     rim: { value: new T.Vector3() },
     scrub: { value: new T.Vector3() },
@@ -285,6 +287,8 @@ void main(){at=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}`,
         ridge.forEach((p, i) => u.ridge.value[i].set(...p))
         u.ns.value = shore.length
         u.nr.value = ridge.length
+        u.fray.value.set(...drawn.fray)
+        u.tight.value = drawn.tight
         for (const name of ['pond', 'rim', 'scrub', 'pale']) tone(colours[name], u[name].value)
         colours.field.forEach((c, i) => tone(c, u.field.value[i]))
         sea.forEach((c, i) => tone(c, u.sea.value[i]))

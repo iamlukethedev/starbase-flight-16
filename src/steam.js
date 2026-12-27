@@ -5,6 +5,7 @@ import { launchCloud, cloudAt, cloudUniforms } from './launchcloud'
 import { catchCloud, catchAt, catchUniforms, ringHaze, ringUniforms, hazeAt } from './catchcloud'
 import { openMist, openUniforms } from './openview'
 import { padCloud, padUniforms } from './padcloud'
+import { catchPaint, paintUniforms } from './catchpaint'
 import { catchMist, mistUniforms } from './catchmist'
 import { puffNoise, puffGlsl } from './puffs'
 import { exposure } from './hullview'
@@ -262,6 +263,12 @@ export function volumes(manager, compact) {
     ),
     caught = pass(puffGlsl + catchMist, mistU),
     thinned = pass(puffGlsl + catchCloud, caughtU),
+    ghostU = paintUniforms(
+      () => new T.Vector3(),
+      () => new T.Vector4(),
+      puffs,
+    ),
+    ghosted = pass(puffGlsl + catchPaint, ghostU),
     openU = openUniforms({ puffs }),
     opened = pass(puffGlsl + openMist, openU),
     ringU = ringUniforms(() => new T.Vector4()),
@@ -276,7 +283,7 @@ export function volumes(manager, compact) {
   const clear = new T.Color(0)
   // The passes of the later shots, to be got ready ahead of their cuts.
   const ahead = new T.Scene()
-  for (const p of [steam, castSteam, padSteam, caught, thinned, opened, ringed, clouds])
+  for (const p of [steam, castSteam, padSteam, caught, thinned, opened, ringed, clouds, ghosted])
     ahead.add(new T.Mesh(quad, p.material))
   // The launch cloud is in the very next shot.
   const launchPass = ahead.children[1]
@@ -292,7 +299,11 @@ export function volumes(manager, compact) {
       const caughtNow = s.cast && s.v > 401.5 && s.v < 458.5 && s.cast.id !== 'ring'
       const scale = compact
         ? 0.42
-        : Math.min(0.75, (caughtNow ? (s.v < 440 ? 720 : 960) : 1200) / sceneTarget.width)
+        : Math.min(
+            0.75,
+            (caughtNow ? (s.v < 418.65 ? 720 : s.v < 432.22 ? 1200 : s.v < 440 ? 720 : 960) : 1200) /
+              sceneTarget.width,
+          )
       const w = Math.ceil(sceneTarget.width * scale),
         h = Math.ceil(sceneTarget.height * scale)
       target.setSize(w, h)
@@ -340,7 +351,10 @@ export function volumes(manager, compact) {
         uniforms.eye.value.y -= high
       }
       if (caughtNow) {
-        if (s.v < 440) {
+        if (s.v >= 418.65 && s.v < 432.22) {
+          ghostU.set(s)
+          ghosted.render(renderer)
+        } else if (s.v < 440) {
           mistU.set(s)
           caught.render(renderer)
         } else {
