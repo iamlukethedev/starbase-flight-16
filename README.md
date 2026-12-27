@@ -6,7 +6,7 @@ An independent 3D interpretation of the December 21–22, 2026 Starship mission.
 
 ## Play
 
-**Launch broadcast** is the default. It replays the mission as a live webcast: ten minutes 20 seconds, cut shot for shot like the public coverage, with the same camera positions, telemetry graphics, clock and radio callouts timed to match. You take the controls for both catches. Chapters along the timeline jump to any part. The scenes, graphics, sound and voices are all made for this project; no footage or audio from the coverage is included. The spectators in the split screen are invented, generic figures.
+**Launch broadcast** is the default. It replays the mission as a live webcast: ten minutes 20 seconds, cut shot for shot like the public coverage, with the same camera positions, telemetry graphics, clock and radio callouts timed to match. You take the controls for both catches. Chapters along the timeline jump to any part. The scenes, graphics, sound and voices are made for this project; no footage or audio from the coverage is included. The spectators in the split screen are generic figures and portray nobody: twelve avatars from the [Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT), dressed and recoloured, fill the hall, and simpler hand-made figures stand on the shore and in the control room.
 
 **Free flight**, Booster catch and Ship catch are the original game. A free flight takes 3 minutes 27 seconds at 1×. The displayed mission clock advances faster than simulation time on long coasts. The rate control cycles through 1×, 2×, 4× and 0.5×.
 

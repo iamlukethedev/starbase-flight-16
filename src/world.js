@@ -421,8 +421,10 @@ export function init(canvas, ready) {
       mode = next
       resize()
     }
+    // The modelled people of the crowd are fetched well before their shot.
+    if (s.cast && s.v > 540 && s.v < 589.57) people.fetchPeople()
     // The crowd pictures are made ready just before their split screen.
-    if (s.cast && s.v > 573 && s.v < 589.57) people.warm(towers())
+    if (s.cast && s.v > 560 && s.v < 589.57) people.warm(towers(), s.v)
     if (!parts) {
       left = null
       return paint(game, menu, view, clock, s)

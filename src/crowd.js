@@ -4,6 +4,7 @@ import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { soften } from './flats'
+import { MEN, WOMEN, PRE, CLAPS, RISES, LAG, loadModels, crowdModel } from './people'
 
 export const CUTS = [597.9, 602.3]
 export const picture = (v) => (v < CUTS[0] ? 'hall' : v < CUTS[1] ? 'shore' : 'room')
@@ -226,11 +227,11 @@ function bits(seg) {
 }
 
 const FORE = [
-  [-0.262, 0.018, 0.014],
-  [-0.2, 0.02, 0.018],
-  [-0.09, 0.039, 0.034],
-  [-0.035, 0.039, 0.038],
-  [0.008, 0.027, 0.027],
+  [-0.262, 0.019, 0.014],
+  [-0.2, 0.019, 0.016],
+  [-0.09, 0.031, 0.028],
+  [-0.035, 0.033, 0.032],
+  [0.008, 0.025, 0.025],
 ]
 // A forearm with dark patches in the skin.
 function tattooed(seg) {
@@ -247,6 +248,19 @@ function tattooed(seg) {
     colors.push(mark ? 0.22 : 1, mark ? 0.3 : 1, mark ? 0.38 : 1)
   }
   g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  return g
+}
+
+// A flat tongue of cloth that sticks out from the front of a cap and droops a little at the sides.
+function brim(seg) {
+  const g = new T.CylinderGeometry(1, 1, 1, seg + 3, 1, false, -Math.PI / 2, Math.PI)
+  const p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      z = p.getZ(i)
+    p.setXYZ(i, x * 0.074, p.getY(i) * 0.008 + 0.052 - 0.016 * x * x - 0.008 * z, 0.092 + z * 0.072)
+  }
+  g.computeVertexNormals()
   return g
 }
 
@@ -276,11 +290,11 @@ function parts(level) {
     new T.BoxGeometry(0.038, 0.2, 0.008).rotateX(-0.17).translate(x, 1.35, 0.133),
     new T.BoxGeometry(0.038, 0.2, 0.008).rotateX(0.12).translate(x, 1.35, -0.127),
   ])
-  const fingers = (hi ? [-0.024, -0.008, 0.008, 0.024] : []).map((x) =>
+  const fingers = (hi ? [-0.026, -0.0087, 0.0087, 0.026] : []).map((x) =>
     loft(
       [
-        [-0.135 + Math.abs(x) * 0.5, 0.0055, 0.0055, 0, x * 1.45],
-        [-0.07, 0.008, 0.007, 0, x],
+        [-0.15 + Math.abs(x) * 0.6, 0.0058, 0.005, 0, x * 1.4],
+        [-0.065, 0.0085, 0.0065, 0, x],
       ],
       5,
     ),
@@ -302,8 +316,8 @@ function parts(level) {
         n,
         2.6,
       ),
-      ball(-0.18, 1.41, -0.004, 0.066, 0.058, 0.064, m),
-      ball(0.18, 1.41, -0.004, 0.066, 0.058, 0.064, m),
+      ball(-0.18, 1.395, -0.004, 0.064, 0.056, 0.062, m),
+      ball(0.18, 1.395, -0.004, 0.064, 0.056, 0.062, m),
     ]),
     legs: join(
       [-1, 1].flatMap((s) => [
@@ -348,9 +362,10 @@ function parts(level) {
         m,
       ),
     ]),
-    cap: join([
-      shell(0.098, 0.145, 0.132, (x, y, z) => y > 0.42 + 0.14 * z, sh),
-      ball(0, 0.05, 0.112, 0.056, 0.007, 0.056, m),
+    cap: join([shell(0.096, 0.14, 0.124, (x, y, z) => y > 0.36 + 0.14 * z, sh), brim(m)]),
+    hoodie: join([
+      ball(0, 1.425, -0.105, 0.13, 0.085, 0.055, m),
+      ball(0, 1.48, -0.07, 0.085, 0.045, 0.055, m),
     ]),
     hood: shell(0.11, 0.143, 0.125, (x, y, z) => z < 0.4 && y > -0.6, sh, 0.05),
     collar: loft(
@@ -383,11 +398,12 @@ function parts(level) {
           [1.08, 0.178, 0.136, 0.008],
           [1.16, 0.182, 0.138, 0.01],
           [1.24, 0.19, 0.138, 0.01],
-          [1.32, 0.2, 0.134, 0.006],
-          [1.4, 0.21, 0.116],
-          [1.455, 0.185, 0.092, -0.006],
-          [1.5, 0.1, 0.07, -0.008],
-          [1.53, 0.055, 0.054],
+          [1.32, 0.202, 0.134, 0.006],
+          [1.38, 0.214, 0.12],
+          [1.43, 0.196, 0.1, -0.004],
+          [1.475, 0.138, 0.082, -0.008],
+          [1.51, 0.082, 0.064, -0.008],
+          [1.53, 0.05, 0.05],
         ],
         big ? 34 : hi ? 20 : 9,
         2.5,
@@ -416,21 +432,21 @@ function parts(level) {
     ]),
     upper: join([
       limb([
-        [-0.29, 0.03, 0.03],
-        [-0.2, 0.035, 0.035],
-        [-0.1, 0.047, 0.046],
-        [0.012, 0.043, 0.043],
+        [-0.29, 0.027, 0.027],
+        [-0.2, 0.031, 0.031],
+        [-0.1, 0.039, 0.038],
+        [0.012, 0.038, 0.038],
       ]),
-      ball(0, -0.288, 0, 0.027, 0.027, 0.027, m),
+      ball(0, -0.288, 0, 0.025, 0.025, 0.025, m),
     ]),
     long_upper: join([
       limb([
-        [-0.29, 0.041, 0.041],
-        [-0.2, 0.047, 0.046],
-        [-0.05, 0.058, 0.057],
+        [-0.29, 0.034, 0.034],
+        [-0.2, 0.039, 0.038],
+        [-0.05, 0.05, 0.049],
         [0.035, 0.03, 0.03],
       ]),
-      ball(0, -0.288, 0, 0.043, 0.043, 0.043, m),
+      ball(0, -0.288, 0, 0.035, 0.035, 0.035, m),
     ]),
     fore: limb(FORE),
     ...(hi && { fore_ink: tattooed(m) }),
@@ -439,9 +455,9 @@ function parts(level) {
       [-0.206, 0.025, 0.022],
     ]),
     long_fore: limb([
-      [-0.235, 0.028, 0.026],
-      [-0.1, 0.042, 0.04],
-      [0.012, 0.042, 0.041],
+      [-0.235, 0.024, 0.022],
+      [-0.1, 0.035, 0.033],
+      [0.012, 0.035, 0.035],
     ]),
     fist: join([
       loft(
@@ -463,8 +479,8 @@ function parts(level) {
       ball(0.012, -0.035, 0.026, 0.026, 0.01, 0.009, 6),
     ]),
     palm: join([
-      ball(0, -0.042, 0, hi ? 0.031 : 0.033, hi ? 0.042 : 0.065, 0.014, m),
-      ball(0.035, -0.04, 0.004, 0.009, 0.032, 0.01, 6),
+      ball(0, -0.042, 0, hi ? 0.035 : 0.034, hi ? 0.046 : 0.07, 0.012, m),
+      ball(0.043, -0.045, 0.004, 0.009, 0.034, 0.009, 6),
       ...fingers,
     ]),
     phone: new T.BoxGeometry(0.075, 0.15, 0.012).translate(0, -0.09, 0),
@@ -505,6 +521,7 @@ function figure(light, kind, extra = {}) {
       rimLight: { value: light.rim },
       gloss: { value: light.gloss?.[kind] ?? 0 },
       fold: { value: kind === 'cloth' ? (light.fold ?? 0) : 0 },
+      mottle: { value: kind === 'skin' || head ? (light.mottle ?? 0) : 0 },
     })
     s.vertexShader = s.vertexShader
       .replace(
@@ -529,7 +546,7 @@ function figure(light, kind, extra = {}) {
       .replace(
         '#include <common>',
         `#include <common>
-        varying vec3 wp; varying vec3 lp; uniform vec3 shade,topLight,rimLight; uniform float gloss,fold;
+        varying vec3 wp; varying vec3 lp; uniform vec3 shade,topLight,rimLight; uniform float gloss,fold,mottle;
         ${head ? 'varying vec3 vPaint; varying vec3 vHair; varying vec3 vFace; varying vec3 hp;' : ''}
         float grit(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
           float n=dot(i,vec3(1.,57.,113.));
@@ -540,10 +557,16 @@ function figure(light, kind, extra = {}) {
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        // Blood shows through in places, and nobody is one colour all over.
+        float flush=smoothstep(.4,.75,grit(lp*31.+7.)), patchy=grit(lp*11.)-.5;
+        diffuseColor.rgb*=mix(vec3(1.),vec3(1.06,.84,.78)*(1.+.35*patchy),mottle*flush);
         ${head ? FACE : ''}
+        ${head ? 'diffuseColor.rgb*=1.+mottle*.9*max(hair,beard)*(grit(hp*vec3(340.,120.,340.))-.5);' : ''}
         float low=mix(shade.z,1.,smoothstep(shade.x,shade.y,wp.y));
-        diffuseColor.rgb*=low*(.74+.34*grit(lp*vec3(23.,13.,23.))+.18*grit(lp*61.));
-        diffuseColor.rgb*=1.+fold*(smoothstep(.3,.7,grit(lp*vec3(17.,7.,17.)+grit(lp*9.)*2.))-.45);`,
+        // Pale cloth shows any mottling as camouflage, so where there are folds it is kept plain.
+        float plain=.85*step(.001,fold)*smoothstep(.07,.3,dot(diffuseColor.rgb,vec3(.3,.59,.11)));
+        diffuseColor.rgb*=low*mix(.74+.34*grit(lp*vec3(23.,13.,23.))+.18*grit(lp*61.),1.,plain);
+        diffuseColor.rgb*=1.+fold*(1.-plain)*(smoothstep(.3,.7,grit(lp*vec3(17.,7.,17.)+grit(lp*9.)*2.))-.45);`,
       )
       .replace(
         '#include <opaque_fragment>',
@@ -684,10 +707,40 @@ function gesture(p, side, t, dir) {
   const k = smooth(p.goes, p.goes + 0.75, t)
   if (k === 0) return habit(p, p.act, side, t, dir)
   if (k === 1) return habit(p, p.after, side, t, dir)
-  habit(p, p.act, side, t, passing)
+  const before = habit(p, p.act, side, t, passing)
   const hand = habit(p, p.after, side, t, dir)
   dir.forEach((v, i) => v.lerp(passing[i], 1 - k).normalize())
-  return hand
+  // The hand turns over half way up, while the arm is moving fastest.
+  return k < 0.5 ? before : hand
+}
+// Hands that meet in front of the chest: the elbows stay by the ribs, and the forearm is aimed so
+// that the wrists come together whatever the width of the shoulders.
+function clap(p, side, t, dir) {
+  const own = side < 0 ? p.reach * 0.5 : 0,
+    beat = Math.abs(Math.sin(t * p.rate * 8 + p.phase + own * 0.3)),
+    // Loose: some strokes are wide, some barely part, and now and then the hands rest.
+    wide = 0.55 + 0.45 * Math.sin(t * p.slow * 2.1 + p.phase * 4),
+    apart = beat ** 0.7 * wide,
+    k = p.height * p.limb,
+    out = 0.1 - (p.build - 1) * 0.45
+  dir[0].set(out + 0.07 * p.lift, -0.8, 0.5 + 0.3 * p.reach).normalize()
+  const elbow = 0.195 * p.build * p.height + 0.285 * k * dir[0].x
+  const x = Math.max(-0.93, (0.022 + 0.12 * apart - elbow) / (0.255 * k)),
+    up = 0.6 + 1.2 * p.reach + 0.4 * p.lift,
+    rest = Math.sqrt(1 - x * x) / Math.hypot(up, 0.75)
+  dir[1].set(x, up * rest, 0.75 * rest)
+  return 'clap'
+}
+// Both hands joined above the head, shaken now and then.
+function clasp(p, t, dir) {
+  const k = p.height * p.limb
+  dir[0].set(0.12 + 0.2 * p.lift, 0.93, 0.34).normalize()
+  const elbow = 0.195 * p.build * p.height + 0.285 * k * dir[0].x,
+    x = Math.max(-0.82, (0.05 - elbow) / (0.255 * k)),
+    rest = Math.sqrt(1 - x * x),
+    lean = 0.05 + 0.12 * Math.sin(t * p.rate * 6 + p.phase)
+  dir[1].set(x, rest * Math.cos(lean), rest * Math.sin(lean))
+  return 'fist'
 }
 function habit(p, act, side, t, dir) {
   const w = t * p.rate * 6.283 + p.phase,
@@ -707,6 +760,14 @@ function habit(p, act, side, t, dir) {
         return 'fist'
       }
       const out = 0.12 + 0.8 * p.reach
+      // Many hold the elbows bent and wide, not two straight sticks.
+      if (p.tee && p.reach < 0.65) {
+        dir[0].set(0.75, 0.2 + 0.3 * beat + p.lift, 0.55).normalize()
+        dir[1].set(-0.35 - 0.3 * p.reach, 0.95, 0.15 + 0.2 * beat).normalize()
+        const up = p.high ? 1 : smooth(-1.7, -0.9, mood)
+        dir.forEach((v, i) => v.lerp(T3.set(...FOLD[i]), 1 - up).normalize())
+        return hand
+      }
       blend(
         [
           [out + 0.3, 0.05, 0.65],
@@ -726,6 +787,7 @@ function habit(p, act, side, t, dir) {
     }
     case 3: {
       // clapping at the chest or in front of the face
+      if (p.tee) return clap(p, side, t, dir)
       const open = 0.5 + 0.5 * Math.sin(w * 2),
         high = p.reach
       blend(
@@ -740,16 +802,10 @@ function habit(p, act, side, t, dir) {
         open,
         dir,
       )
-      // Held well out in front of the body.
-      if (p.tee) {
-        dir[0].z += 0.2
-        dir[1].z += 0.4
-        dir[1].y += 0.15
-        dir.forEach((v) => v.normalize())
-      }
       return 'palm'
     }
     case 4: // clapping overhead
+      if (p.tee) return clasp(p, t, dir)
       blend(
         [
           [0.55, 0.8, 0.25],
@@ -833,7 +889,10 @@ const M = new T.Matrix4(),
   SH = new T.Vector3(),
   EL = new T.Vector3(),
   HA = new T.Vector3(),
-  dirs = [new T.Vector3(), new T.Vector3()]
+  dirs = [new T.Vector3(), new T.Vector3()],
+  AX = new T.Vector3(),
+  AY = new T.Vector3(),
+  AZ = new T.Vector3()
 const HEAD = /^head_/,
   SKINNED = /^(neck|upper|fore|fist|palm)$/
 
@@ -884,6 +943,8 @@ function troupe(scene, geo, material, people, { shadows, trail, lean }) {
   // One arm at time t; a ghost draws only the forearm and hand.
   const arm = (p, side, t, ghost) => {
     const hand = gesture(p, side, t, dirs)
+    // Clapping hands stay crisp.
+    if (ghost && hand === 'clap') return
     for (const d of dirs) {
       d.x *= side
       d.applyQuaternion(Q)
@@ -906,8 +967,19 @@ function troupe(scene, geo, material, people, { shadows, trail, lean }) {
       put(p, p.tattoo[side < 0 ? 0 : 1] && p.lod !== 'lo' && !ghost ? 'fore_ink' : 'fore', M, p.skin, ghost)
     if (p.wrist && side === p.side && !ghost && p.lod !== 'lo') put(p, 'wrist', M, p.wrist)
     HA.copy(EL).addScaledVector(dirs[1], 0.255 * k)
-    M.compose(HA, Q2, S.multiplyScalar(1.12))
-    put(p, hand === 'phone' ? 'fist' : hand, M, p.skin, ghost)
+    if (hand === 'clap') {
+      // Flat faces toward each other, fingers up and forward.
+      AY.set(-side * 0.12, -0.72, -0.62)
+        .normalize()
+        .applyQuaternion(Q)
+      AZ.set(side, 0, 0).applyQuaternion(Q)
+      AZ.addScaledVector(AY, -AZ.dot(AY)).normalize()
+      AX.crossVectors(AY, AZ)
+      M.makeBasis(AX, AY, AZ)
+        .scale(S.set(k * 1.14, k * 1.08, k * 1.14))
+        .setPosition(HA)
+    } else M.compose(HA, Q2, S.multiplyScalar(p.tee && hand === 'fist' ? 0.9 : 1.05))
+    put(p, hand === 'phone' ? 'fist' : hand === 'clap' ? 'palm' : hand, M, p.skin, ghost)
     if (hand === 'phone' && !ghost) {
       Q2.setFromAxisAngle(UP, p.yaw)
       M.compose(HA.addScaledVector(dirs[1], 0.02), Q2, S.set(1, -1, 1))
@@ -936,6 +1008,7 @@ function troupe(scene, geo, material, people, { shadows, trail, lean }) {
       // Far back, legs and collars are behind other people, and a trailing arm is too small to see.
       const far = lean && p.lod === 'lo'
       if (!far || lean === 'arms') put(p, 'legs', BASE, p.pants)
+      if (p.hoodie && !far) put(p, 'hoodie', BASE, p.shirt)
       put(p, 'neck', BASE, p.skin)
       if (!far) put(p, 'collar', BASE, p.hood ? p.capColor : p.shirt)
       p.mouth = p.calm > 0.5 ? 0.08 : p.cheer * smooth(-0.6, 0.7, Math.sin(t * p.slow * 4 + p.phase * 7))
@@ -954,10 +1027,11 @@ function troupe(scene, geo, material, people, { shadows, trail, lean }) {
         p.turn * 0.2,
         'YXZ',
       )
+      const big = p.head ?? 1.06
       M.compose(
-        P.set(0, 1.662, 0.014),
+        P.set(0, p.neck ?? 1.662, 0.014),
         Q2.setFromEuler(EU),
-        S.set(1.06, 1.05, 1.06 / (p.deep ?? 1)),
+        S.set(big, big * 0.99, big / (p.deep ?? 1)),
       ).premultiply(BASE)
       put(p, 'head_' + p.cut, M, p.skin)
       if (p.hood) put(p, 'hood', M, p.capColor)
@@ -1147,17 +1221,17 @@ function painting(make) {
   return map
 }
 const HALL = {
-  exposure: 1.5,
+  exposure: 1.88,
   lift: 0,
-  black: 0.012,
-  gamma: 1.1,
-  sat: 0.92,
-  blur: 1.05,
-  grain: 0.012,
-  contact: 0.6,
-  outline: 0.05,
+  black: 0.03,
+  gamma: 1.34,
+  sat: 0.86,
+  blur: 0.72,
+  grain: 0.02,
+  contact: 0.16,
+  outline: 0,
   wide: 7,
-  bloom: 0.02,
+  bloom: 0,
 }
 
 // The back of the hall, painted once: a pale ceiling panel that runs in from the left, black gaps,
@@ -1190,15 +1264,17 @@ function* hallRoom() {
   // Things and people too far off to tell apart.
   rect('#4a4037', 100, 68, 680, 130)
   for (let i = 0; i < 520; i++) {
+    // At the far right, where few stand in front, the flecks are small: large ones read as blocks.
     const x = 60 + r() * 600,
       y = 70 + r() * 28,
-      k = r()
+      k = r(),
+      fine = x > 590 ? 0.35 : 1
     rect(
       k < 0.45 ? '#1c1815' : k < 0.75 ? '#5d4a3f' : k < 0.93 ? '#8a7365' : '#b9a58f',
       x,
       y,
-      x + 1 + r() * 4,
-      y + 1.5 + r() * 4,
+      x + (1 + r() * 4) * fine,
+      y + (1.5 + r() * 4) * fine,
     )
   }
   // The lit shelf, menus and shop fronts.
@@ -1215,15 +1291,18 @@ function* hallRoom() {
     [447, 49, 457, 65],
   ]) {
     rect('#0d1a22', x0, y0, x1, y1)
-    for (let y = y0 + 2; y < y1 - 2; y += 2.6)
-      for (let x = x0 + 2; x < x1 - 5; x += 6 + r() * 9)
+    for (let y = y0 + 1.5; y < y1 - 1; y += 1.5)
+      for (let x = x0 + 2; x < x1 - 3; x += 2.6 + r() * 4)
         rect(
           ['#2f6a80', '#4d8ba0', '#1d4252', '#17303c'][Math.floor(r() * 4)],
           x,
           y,
-          x + 2 + r() * 7,
-          y + 0.9,
+          x + 0.8 + r() * 2.8,
+          y + 0.5,
         )
+    // The lines of figures that are lit.
+    for (let y = y0 + 3; y < y1 - 2; y += 3)
+      for (let x = x0 + 3; x < x1 - 3; x += 4 + r() * 9) rect('#a9c8d3', x, y, x + 0.5 + r() * 1.6, y + 0.5)
   }
   for (const [x0, x1, y] of [
     [167, 175, 48],
@@ -1418,7 +1497,7 @@ const STAGE = [
   [309, 154, 'black', 0],
   [21, 168, 'orange', 1],
 ]
-const FLUSH = [0xeec2ae, 0xe6b29c, 0xf0c9b6, 0xdca48c, 0xe9b8a4, 0xc98d74, 0xe2aa96, 0x9a6a54, 0x6b4a3c]
+const FLUSH = [0xe0ac92, 0xcf997e, 0xe4b59c, 0xbd8a70, 0xd6a188, 0xab755a, 0xc8947c, 0x8c5f49, 0x60443a]
 const WEAR = {
   black: [0x070708, 0x09090b, 0x0c0c0e, 0x060608],
   coal: [0x181c1e, 0x141718, 0x1d1f21],
@@ -1432,30 +1511,227 @@ const WEAR = {
   vest: [0x08080a, 0x141518],
   orange: [0x0a0a0c],
 }
+// Levels of detail by distance from the camera: full to here, then fewer triangles, then very few.
+const LOD_NEAR = 4.6,
+  LOD_MID = 9
+const PEOPLE = `${import.meta.env.BASE_URL}people/`
+// Hair colours; where there is none the avatar keeps its own.
+const DYE = [
+  null,
+  null,
+  null,
+  [0.006, 0.0045, 0.0035],
+  [0.018, 0.01, 0.006],
+  [0.05, 0.027, 0.012],
+  [0.12, 0.07, 0.032],
+  [0.075, 0.012, 0.008],
+  [0.16, 0.055, 0.022],
+  [0.17, 0.165, 0.155],
+]
+const TROUSERS = [
+  [0.22, 0.24, 0.3],
+  [0.09, 0.09, 0.1],
+  [0.45, 0.48, 0.56],
+  [0.24, 0.19, 0.13],
+  [0.15, 0.18, 0.26],
+]
+// The ten nearest the camera are dressed by hand, so that no two are alike. Nobody is anybody: these
+// are kinds of people. worn: 1 vest, 2 cap, 8 bald, 16 glasses.
+const FRONT = [
+  { id: 'm001', worn: 2, beard: 0.55, broad: 1.26, print: 0.3, clap: 1 },
+  { id: 'm006', worn: 2, beard: 0.25, broad: 1.22, clap: 0 },
+  { id: 'f008', worn: 1, beard: 0, dye: 4 },
+  { id: 'm019', worn: 8 + 16, beard: 0.45, broad: 1.16, dye: 5 },
+  { id: 'm027', worn: 0, beard: 0.8, broad: 1.05, dye: 3 },
+  { id: 'f001', worn: 0, beard: 0, dye: 7, print: 0.6 },
+  { id: 'm002', worn: 16, beard: 0.2, broad: 1.02, dye: 6, print: 0.8 },
+  { id: 'm022', worn: 2, beard: 0, broad: 1.1 },
+  { id: 'm017', worn: 2, beard: 0.9, broad: 1.12, dye: 4 },
+  { id: 'f019', worn: 1 + 2, beard: 0, dye: 8 },
+]
+// Gives each modelled person an avatar, a movement and what tells it from the others. Nobody has a
+// neighbour with the same body and face.
+function dress(people) {
+  const order = [...people].sort((a, b) => b.z - a.z || a.x - b.x)
+  const placed = [],
+    used = new Map([...MEN, ...WOMEN].map((id) => [id, 0]))
+  const staged = order.filter((p) => p.staged).slice(0, FRONT.length)
+  let clashes = 0
+  for (const p of order) {
+    const roll = (k) => {
+      const v = Math.sin(p.phase * 77.7 + p.x * 3.1 + k * 19.19) * 24634.6345
+      return v - Math.floor(v)
+    }
+    const d = -p.z,
+      set = FRONT[staged.indexOf(p)]
+    const beside = placed.filter((o) => Math.hypot(o.x - p.x, o.z - p.z) < (d < 6 ? 1.15 : 0.85))
+    const taken = new Set(beside.map((o) => o.id))
+    // Women stand here and there; jackets keep to the back; a vest goes over a shirt, not a jacket.
+    const woman = roll(1) < 0.2
+    let pool = (woman ? WOMEN : MEN).filter((id) => !(d < 6.5 && (id === 'm013' || id === 'f005')))
+    if (p.vest) pool = pool.filter((id) => !['m013', 'm022', 'm027', 'f005'].includes(id))
+    let free = pool.filter((id) => !taken.has(id))
+    if (!free.length) free = [...MEN, ...WOMEN].filter((id) => !taken.has(id))
+    if (!free.length) ((free = pool), clashes++)
+    free.sort((a, b) => used.get(a) - used.get(b) || roll(2 + a.charCodeAt(3)) - roll(2 + b.charCodeAt(3)))
+    const id = set?.id ?? free[Math.floor(roll(3) * Math.min(3, free.length))]
+    used.set(id, used.get(id) + 1)
+    const female = id[0] === 'f',
+      shaved = !female && ['m001', 'm013', 'm019', 'm017'].includes(id) && roll(4) < 0.22
+    let worn = set?.worn
+    if (worn === undefined) {
+      const capped = !female && id !== 'm006' && roll(5) < (d < 9 ? 0.4 : 0.3)
+      worn = (p.vest ? 1 : 0) + (capped ? 2 : 0) + (shaved ? 8 : 0) + (roll(6) < 0.12 ? 16 : 0)
+      // A tail of hair, rarely and never near.
+      if (id === 'm017' && d > 7.5 && !shaved && roll(7) < 0.2) worn += 4
+    }
+    // One avatar's rows of braids read as streaks at this size: it wears a cap, or is shaved.
+    if (id === 'm006' && !(worn & 10)) worn += roll(26) < 0.65 ? 2 : 8
+    const rises = Number.isFinite(p.goes)
+    // Few throw up one arm only.
+    const rise =
+      roll(8) < 0.14
+        ? roll(9) < 0.5
+          ? 4
+          : 5
+        : [0, 1, 2, 3, 0, 1, 2, 3, 6, 7, 8, 2, 6, 2, 6][Math.floor(roll(9) * 15)]
+    const speed = 0.88 + 0.24 * roll(10)
+    // They watch something up and to the left: near ones are seen from behind, in three quarters.
+    const face =
+      d < 9
+        ? Math.max(-2.75, Math.min(-1.5, (d < 6 ? -2.3 : -2) + 0.2 * p.x + (roll(11) - 0.5) * 0.7))
+        : p.yaw
+    const tone = [1.04, 1, 0.95, 0.88, 0.8][Math.floor(roll(12) * 5)]
+    const dye = DYE[set?.dye ?? Math.floor(roll(13) * (roll(27) < 0.85 ? 7 : DYE.length))]
+    placed.push({
+      ...p,
+      id,
+      worn,
+      face,
+      stretch: set?.clap ?? (rises ? CLAPS.length + rise : [0, 1, 2, 3, 2, 3][Math.floor(roll(14) * 6)]),
+      // A rising stretch is timed from the person's own moment; clapping starts anywhere.
+      from: rises && set?.clap === undefined ? p.goes - PRE / speed : CUTS[0] - 8.7 - 1.4 * roll(15),
+      speed,
+      lookTurn: (d < 9 ? 0.12 : p.turn) + 0.45 * (roll(16) - 0.5),
+      lookUp: 0.12 + 0.2 * roll(17),
+      amber: p.amber ? 1 : 0,
+      // Nothing is printed on a jacket.
+      print: ['m006', 'm013', 'f005'].includes(id)
+        ? 0
+        : set
+          ? (set.print ?? 0)
+          : roll(18) < 0.22
+            ? 0.05 + 0.95 * roll(19)
+            : 0,
+      beard: female ? 0 : (set?.beard ?? (roll(20) < 0.45 ? 0.2 + 0.75 * roll(21) : 0)),
+      mouth: roll(22) < 0.18 ? 0.22 : roll(22) < 0.4 ? 0.07 : 0,
+      tan: [tone, tone, tone * (0.99 + 0.02 * roll(23))],
+      dye,
+      trousers: TROUSERS[Math.floor(roll(24) * TROUSERS.length)],
+      broad: set?.broad ?? (female ? 0.98 : 1 + 0.14 * roll(25) ** 2),
+      dim: (1 - 0.1 * smooth(7, 11, d)) * (p.x < -1 && d > 6 ? 0.88 : 1),
+    })
+  }
+  const groups = new Map()
+  for (const p of placed) {
+    const level = -p.z < LOD_NEAR ? 0 : -p.z < LOD_MID ? 1 : 2,
+      key = p.id + level
+    if (!groups.has(key)) groups.set(key, { id: p.id, level, list: [] })
+    groups.get(key).list.push(p)
+  }
+  if (import.meta.env.DEV) globalThis.crowdDressed = { placed, clashes }
+  return [...groups.values()]
+}
+// The modelled people of one picture. `arrange` dresses the list, once the files are in, into groups
+// of one avatar at one level of detail. The hand-made figures, built into `standIn`, show only if the
+// files cannot be had when the picture comes into view; that is decided there, once, and never changes
+// in view.
+function modelledCast(scene, people, arrange) {
+  const standIn = new T.Group(),
+    modelled = new T.Group()
+  scene.add(standIn, modelled)
+  const now = { value: 0 },
+    before = { value: 0 }
+  let loaded = null,
+    textures = null,
+    built = false,
+    settled = false,
+    last,
+    still,
+    chosen
+  loadModels(PEOPLE)
+    .then((files) => {
+      loaded = files
+      textures = [...files.textures]
+    })
+    .catch((e) => console.error(e))
+    .finally(() => (settled = true))
+  const build = (light) => {
+    built = true
+    for (const { id, level, list } of arrange(people)) {
+      const model = loaded.models[id]
+      modelled.add(crowdModel(model, level, light, list, now))
+      if (level < 2) modelled.add(crowdModel(model, level, light, list, before, { ghost: true }))
+    }
+  }
+  return {
+    standIn,
+    ready: () => settled,
+    // One texture a call, ahead of the cut.
+    upload(renderer) {
+      if (!textures?.length) return true
+      renderer.initTexture(textures.shift())
+      return false
+    },
+    // True while the hand-made ones are showing.
+    pick(v, light) {
+      if (loaded && !built) build(light)
+      // A new view, after a cut or a jump. While time stands still nothing moves in view, so what
+      // arrives late may still be put in.
+      if (last === undefined || Math.abs(v - last) > 0.5) ((chosen = null), (still = true))
+      else if (v !== last) still = false
+      last = v
+      if (!chosen || (chosen === standIn && still)) chosen = built ? modelled : standIn
+      standIn.visible = chosen === standIn
+      modelled.visible = chosen === modelled
+      now.value = v
+      before.value = v - LAG
+      return chosen === standIn
+    },
+  }
+}
+
 function hall(geo) {
-  const s = stage(47, 2.82, 52),
+  const s = stage(47, 2.98, 52),
     { scene, box, at } = s,
     r = random(11)
   scene.background = new T.Color(0x070708)
   scene.fog = new T.Fog(0x3b322b, 8, 34)
-  scene.add(new T.HemisphereLight(0xe6ecf4, 0x2a211c, 1.15))
+  scene.add(new T.HemisphereLight(0xe6ecf4, 0x342a24, 1.3))
   // Cool light from the ceiling, a little from the camera's side, and the lamps at the back.
   const key = new T.DirectionalLight(0xf4f6ff, 2.1)
   key.position.set(-5, 13, -5)
   key.target.position.set(0, 0, -8)
   key.castShadow = true
   key.shadow.mapSize.set(2048, 2048)
-  Object.assign(key.shadow.camera, { left: -15, right: 15, top: 12, bottom: -12, near: 1, far: 36 })
+  Object.assign(key.shadow.camera, {
+    left: -15,
+    right: 15,
+    top: 12,
+    bottom: -12,
+    near: 1,
+    far: 36,
+  })
   key.shadow.bias = -0.0015
   key.shadow.normalBias = 0.02
   key.shadow.radius = 3
-  const front = new T.DirectionalLight(0xfff1e6, 0.9)
-  front.position.set(-5, 5, 5)
+  const front = new T.DirectionalLight(0xfff1e6, 1.7)
+  front.position.set(-7, 5, 3)
   const back = new T.DirectionalLight(0xffffff, 0.9)
   back.position.set(5, 5, -18)
   scene.add(key, key.target, front, back)
 
-  const floor = new T.Mesh(new T.PlaneGeometry(60, 60), new T.MeshLambertMaterial({ color: 0x4a4a46 }))
+  const floor = new T.Mesh(new T.PlaneGeometry(60, 60), new T.MeshLambertMaterial({ color: 0x1b1b19 }))
   floor.rotation.x = -Math.PI / 2
   floor.position.z = -20
   floor.receiveShadow = true
@@ -1489,23 +1765,24 @@ function hall(geo) {
   }
   for (let x = 16; x < 372; x += 8) {
     const y = level(x + 4)
-    box(flat(shown(192, 190, 180)), x, y, x + 8.3, y + 4.4, 7.7)
-    box(flat(shown(58, 44, 33)), x, y + 4.4, x + 8.3, y + 40, 7.72)
+    box(flat(shown(158, 140, 112)), x, y, x + 8.3, y + 3.2, 7.7)
+    box(flat(shown(132, 108, 78)), x, y + 3.2, x + 8.3, y + 14, 7.72)
   }
 
   const people = []
   const mix = {
-    pale: 0.07,
-    mid: 0.2,
-    dim: 0.42,
-    mids: [0x3a3f46, 0x5b5e63, 0x4a5340, 0x26334a, 0x4c2224, 0x6a5c49, 0x6c404c, 0x2e2826],
-    cap: 0.22,
+    pale: 0.12,
+    mid: 0.27,
+    dim: 0.5,
+    mids: [0x3a3f46, 0x5b5e63, 0x56603f, 0x26334a, 0x4c2224, 0x6a5c49, 0x8a5363, 0x7d8083],
+    pales: [0xd2d3cf, 0x9fb2c8, 0xb9c3d1, 0xbdb6a6, 0x8fa6c0],
+    cap: 0.24,
     hood: 0.02,
     vest: 0,
     long: 0.2,
     bald: 0.07,
-    limb: 1.08,
-    styles: { mid: 0.2, long: 0.13, curly: 0.08, tail: 0.06 },
+    limb: 1,
+    styles: { mid: 0.14, long: 0.1, curly: 0.08, tail: 0.07 },
   }
   // Everybody claps at first. From about 591 s on arms go up here and there, and by 596 s most are.
   const acts = [0.1, 0, 0, 0.8, 0, 0, 0.02, 0, 0.08]
@@ -1516,19 +1793,32 @@ function hall(geo) {
     }
     p.calm = 0.25
     p.reach = 0.3 + 0.55 * chance(1)
-    p.deep = 1.16 + 0.22 * chance(2)
-    p.build = 0.98 + 0.26 * chance(3) ** 1.4
-    p.after = chance(4) < 0.42 ? 1 : chance(4) < 0.8 ? 2 : 4
-    p.goes = rises ? 591.3 + 3.9 * chance(5) : Infinity
+    p.deep = 1.06 + 0.16 * chance(2)
+    p.build = 0.96 + 0.24 * chance(3) ** 1.4
+    p.after = chance(4) < 0.42 ? 1 : chance(4) < 0.76 ? 2 : 4
+    // A few arms early on; most go up together from 593 on.
+    p.goes = !rises ? Infinity : chance(8) < 0.09 ? 590.8 + 1.8 * chance(5) : 593.3 + 2.3 * chance(5)
     p.high = 0.55 + 0.4 * chance(6)
     p.tee = true
+    p.head = 1
+    p.neck = 1.645
+    p.hoodie = p.long && chance(9) < 0.5
+    p.glasses = chance(10) < 0.22 ? 1 : 0
+    // They look up at the screens.
+    p.up = 0.1 + 0.22 * chance(11)
     // Under these lights most skin comes out pale and pink.
     p.skin = FLUSH[Math.floor(chance(7) * FLUSH.length)]
     p.cheer *= 0.6
     return p
   }
-  // They watch something off to the left; a few talk to a neighbour.
-  const facing = (u, v) => (u < 0.84 ? -1.24 + (v - 0.5) * 1.1 : u < 0.94 ? -0.4 + (v - 0.5) : 1.2)
+  // They watch something up and off to the left, so those on the left show their backs; a few talk to
+  // a neighbour.
+  const facing = (u, v, x) =>
+    u < 0.86
+      ? Math.max(-2.35, Math.min(-0.95, -1.62 + 0.26 * x)) + (v - 0.5) * 0.85
+      : u < 0.95
+        ? -0.6 + (v - 0.5)
+        : 1.3
   for (const [px, py, wear, rises, tall = 1] of STAGE) {
     const d = ((s.eye - 1.69 * tall) * s.f) / (py - s.row),
       p = person(r, at(px, 0, d).x, -d, 0, { ...mix, bald: 0.05 }, acts)
@@ -1536,7 +1826,7 @@ function hall(geo) {
     const list = WEAR[wear]
     Object.assign(p, {
       act: 3,
-      yaw: facing(0.5, p.phase / 6.283),
+      yaw: facing(0.5, p.phase / 6.283, p.x),
       lod: d < 3.4 ? 'near' : 'hi',
       height: tall,
       shirt: list[Math.floor(p.phase * 97) % list.length],
@@ -1544,6 +1834,7 @@ function hall(geo) {
       amber: wear === 'orange',
       long: wear === 'slate' || wear === 'pale' || p.phase % 1 < 0.1,
     })
+    p.staged = true
     people.push(p)
   }
   const staged = people.slice()
@@ -1552,44 +1843,53 @@ function hall(geo) {
     return k - Math.floor(k)
   }
   let row = 0
-  for (let d = 3.1; d < 19.5; d += 0.4 + d * 0.012, row++) {
+  for (let d = 3.1; d < 19.5; d += 0.42 + d * 0.012, row++) {
     const half = d * 0.6 + 1.3,
-      step = 0.5 + 0.02 * Math.max(0, d - 8)
+      step = 0.54 + 0.02 * Math.max(0, d - 8)
     for (let x = -half + (row % 2) * 0.25; x < half; x += step) {
       const px = x + (r() - 0.5) * 0.26,
         far = d + (r() - 0.5) * 0.3
       const column = 320 + (px / far) * s.f
       if (
-        r() < 0.04 ||
+        // Gaps, where the floor and people's legs show, most of all at the lower left.
+        r() < (far > 9 ? 0.04 : column < 240 && far < 5 ? 0.3 : 0.11) ||
         // The floor shows at the lower middle, and the table on the left stays free.
         (far < 3.9 && column > 205 && column < 262) ||
         (column < 372 && far > 7.1 && far < 8.1 + (column < 100 ? 0.8 : 0)) ||
         staged.some((o) => Math.hypot(o.x - px, (o.z + far) * 0.8) < 0.42)
       )
         continue
-      const p = person(r, px, -far, facing(r(), r()), mix, acts)
-      settle(p, p.phase % 1 < (d < 9 ? 0.84 : 0.4))
+      const p = person(r, px, -far, facing(r(), r(), px), mix, acts)
+      settle(p, p.phase % 1 < (d < 9 ? 0.72 : 0.7))
       // The far end of the hall is dim, most of all on the left.
-      p.skin = shadeHex(p.skin, (1 - 0.6 * smooth(8, 13, far)) * (1 - 0.4 * smooth(170, 40, column)))
+      p.skin = shadeHex(p.skin, (1 - 0.12 * smooth(8, 13, far)) * (1 - 0.3 * smooth(170, 40, column)))
       p.lod = d < 8.5 ? 'hi' : 'lo'
       if (d > 8) p.build *= 1.12
-      p.vest = clump(Math.floor(px / 1.1), Math.floor(far / 1.3)) < 0.12 && p.phase % 1 < 0.7
+      p.vest = clump(Math.floor(px / 1.1), Math.floor(far / 1.3)) < 0.2 && p.phase % 1 < 0.8
       p.amber = p.vest && p.phase % 0.1 < 0.03
       people.push(p)
     }
   }
   const light = {
     shade: { value: new T.Vector3(0.55, 1.65, 0.22) },
-    fold: 1.1,
-    gloss: { cloth: 0, skin: 0.05, head: 0.04 },
+    fold: 0.75,
+    mottle: 1,
+    gloss: { cloth: 0, skin: 0.015, head: 0.01 },
     top: {
       cloth: new T.Vector3(0.24, 0.25, 0.26),
-      skin: new T.Vector3(0.72, 0.68, 0.68),
-      head: new T.Vector3(0.4, 0.38, 0.37),
+      skin: new T.Vector3(0.55, 0.52, 0.5),
+      head: new T.Vector3(0.46, 0.43, 0.41),
     },
     rim: new T.Vector3(0.08, 0.08, 0.08),
   }
-  const move = crowdOf(scene, geo, materials(light), people, { shadows: true, trail: true, lean: 'arms' })
+  // Everybody is a modelled person. The hand-made figures stand in only if those cannot be had when
+  // the hall comes into view; which it is gets decided there, once, and never changes in view.
+  const cast = modelledCast(scene, people, dress)
+  const move = crowdOf(cast.standIn, geo, materials(light), people, {
+    shadows: true,
+    trail: true,
+    lean: 'arms',
+  })
   // A wooden counter cuts into the lower right corner, nearer than anybody.
   const board = (tone, d, points) => {
     const shape = new T.Shape(points.map(([px, py]) => new T.Vector2(at(px, py, d).x, at(px, py, d).y)))
@@ -1621,16 +1921,25 @@ function hall(geo) {
     [511, 88.5, 17, 16],
   ]) {
     const d = 5.4
-    box(flat(new T.Color(6, 6, 6.2), { fog: false }), px - w / 2, py - h / 2, px + w / 2, py + h / 2, d)
-    if (w > 10) glow(scene, at(px, py, d - 0.2), 0.95, 0xf6f4ff, 0.3)
+    box(
+      flat(new T.Color(5, 5, 5.2), { fog: false }),
+      px - w * 0.36,
+      py - h * 0.36,
+      px + w * 0.36,
+      py + h * 0.36,
+      d,
+    )
+    glow(scene, at(px, py, d - 0.2), w > 10 ? 0.6 : 0.36, 0xf6f4ff, 0.3)
     box(flat(0x101012), px - 0.7, py + h / 2, px + 0.7, py + 50, d + 0.1)
   }
   return {
     ...s,
     shadows: true,
     look: HALL,
+    ready: cast.ready,
+    upload: cast.upload,
     update(v) {
-      move(v)
+      if (cast.pick(v, light)) move(v)
       // The camera stands on something firm: hardly a tremor, in picture pixels.
       s.view(0.4 * Math.sin(v * 0.9) + 0.15 * Math.sin(v * 2.3), 0.3 * Math.sin(v * 1.2 + 2))
     },
@@ -1681,11 +1990,11 @@ function shore(geo) {
         float below=p.y-hz;
         if(below>-4.){
           float ragged=(n(vec2(p.x*.22,3.))*.7+n(vec2(p.x*.6,9.))*.3)*4.-.6;
-          vec3 marsh=mix(lin(90.,108.,96.),lin(112.,126.,108.),fbm(p*vec2(.05,.5)));
-          vec3 water=mix(lin(120.,139.,132.),lin(108.,124.,118.),smoothstep(10.,45.,below));
+          vec3 marsh=mix(lin(94.,104.,99.),lin(114.,121.,112.),fbm(p*vec2(.05,.5)));
+          vec3 water=mix(lin(123.,134.,137.),lin(111.,119.,121.),smoothstep(10.,45.,below));
           water*=1.+(fbm(p*vec2(.025,.7))-.5)*.16;
           vec3 land=mix(marsh,water,smoothstep(6.,8.5,below+(n(vec2(p.x*.05,1.))-.5)*3.));
-          land=mix(land,lin(92.,98.,80.),smoothstep(46.,66.,below+fbm(p*.07)*12.));
+          land=mix(land,lin(94.,94.,82.),smoothstep(46.,66.,below+fbm(p*.07)*12.));
           c=mix(c,land,smoothstep(-.6,.6,below+ragged));
         }
         gl_FragColor=vec4(c,1.);
@@ -1721,50 +2030,58 @@ function shore(geo) {
   // A crane right of the bare tower.
   for (let i = 0; i < 12; i++) thing(0x525c62, 441 + i * 0.6, 248 - i * 1.6, 442.3 + i * 0.6, 250 - i * 1.6)
 
-  scene.add(new T.HemisphereLight(0xb6cbe4, 0x3b342c, 0.95))
-  const sun = new T.DirectionalLight(0xfff0dc, 3.4)
+  scene.add(new T.HemisphereLight(0xb6cbe4, 0x342f29, 0.78))
+  const sun = new T.DirectionalLight(0xfff0dc, 2.7)
   sun.position.set(-6, 7.5, 3.5)
   scene.add(sun)
   const people = []
   const mix = {
-    pale: 0.2,
-    mid: 0.2,
-    dim: 0.6,
+    pale: 0.11,
+    mid: 0.22,
+    dim: 0.45,
     pales: [0xf4f4ee, 0xe6e6e0, 0xc6c9cc, 0x9fb7da, 0xcfc4b0],
     mids: [
       0x2a3550, 0x55595f, 0x777b80, 0x9a9c9e, 0x444b3a, 0x4f2a2c, 0x5c5040, 0x34435e, 0x55595f, 0x777b80,
       0x3a3e44, 0x444b3a, 0x2a3550, 0x26282c, 0x6d6656, 0x8a8c88, 0x2f5fb0, 0x9a3428,
     ],
-    cap: 0.56,
-    hood: 0.02,
+    cap: 0.6,
+    hood: 0.14,
     vest: 0.006,
-    long: 0.5,
+    long: 0.2,
     bald: 0.015,
-    styles: { mid: 0.18, long: 0.17, curly: 0.07, tail: 0.09 },
-    caps: [0x0c0c0e, 0x0c0c0e, 0x0c0c0e, 0x14203a, 0x17181b, 0x1e1214, 0x1c2018],
+    styles: { mid: 0.12, long: 0.07, curly: 0.07, tail: 0.07 },
+    caps: [0x0c0c0e, 0x0c0c0e, 0x0c0c0e, 0x14203a, 0x17181b, 0x1c2018, 0xc9c9c4, 0x77797c, 0x2a2c30],
   }
-  const acts = [0.68, 0, 0, 0.02, 0, 0.05, 0.06, 0.05, 0.14]
+  const acts = [0.53, 0, 0.02, 0.06, 0, 0.1, 0.12, 0.05, 0.12]
   let line = 0
-  for (let d = 7.9; d < 52; d += 0.6 + d * 0.024, line++) {
+  // Loose knots of people with water showing between them, more of it far off and to the right.
+  const knot = (x, d) => {
+    const s = Math.sin(Math.floor(x / 1.5 + d * 0.13) * 12.9898 + Math.floor(d / 2.6) * 78.233) * 43758.5453
+    return s - Math.floor(s)
+  }
+  for (let d = 9.2; d < 44; d += 0.58 + d * 0.028, line++) {
     const half = (d * 340) / f + 0.6
-    for (let x = -half + (line % 2) * 0.3; x < half; x += d < 24 ? 0.78 : 0.74) {
+    for (let x = -half + (line % 2) * 0.3; x < half; x += 0.68 + 0.009 * d) {
       // The back of the crowd is ragged.
-      if (r() < 0.1 + smooth(36, 52, d) * 0.6) continue
-      const yaw = Math.PI + (r() < 0.2 ? (r() - 0.5) * 4.4 : (r() - 0.5) * 0.9)
-      const p = person(r, x + (r() - 0.5) * 0.4, -d - (r() - 0.5) * 0.6, yaw, mix, acts)
+      if (r() < 0.07 + smooth(30, 44, d) * 0.45) continue
+      if (d > 14 && knot(x, d) < (x > 0 ? 0.15 : 0.05)) continue
+      const yaw = Math.PI + (r() < 0.24 ? (r() - 0.5) * 4.4 : (r() - 0.5) * 1.3)
+      const p = person(r, x + (r() - 0.5) * 0.6, -d - (r() - 0.5) * 0.8, yaw, mix, acts)
       p.lod = d < 19 ? 'hi' : 'lo'
       p.calm = 0.8
-      p.height *= 0.92 + 0.14 * r()
+      p.height *= 0.88 + 0.24 * r()
+      p.build *= 0.95 + 0.18 * r()
+      p.hoodie = p.long && !p.hood && p.phase % 1 < 0.6
       // The ground rises a little towards the water.
-      p.y = 0.3 * smooth(16, 50, d)
+      p.y = 0.3 * smooth(16, 44, d)
       // In the row the frame cuts all face the pad, and many hold a phone up or their heads.
-      if (d < 9) {
+      if (d < 11.5) {
         p.yaw = Math.PI + p.turn
         const u = p.phase % 1
-        if (u < 0.2) p.act = u < 0.07 ? 6 : 5
+        if (u < 0.24) p.act = u < 0.08 ? 6 : 5
       }
-      // A few stand on something higher.
-      if (r() < 0.03 && d > 22) p.y += 0.22 + 0.15 * r()
+      // A few stand on something higher, or are just tall: the top edge is uneven.
+      if (r() < 0.055 && d > 18) p.y += 0.2 + 0.3 * r()
       people.push(p)
     }
   }
@@ -2026,6 +2343,26 @@ function* atrium() {
     rect(some(['#4f5b56', '#dbe6df', '#76847e', '#2e3835']), x, y, x + 3 + r() * 12, y + 1.4 + r() * 5)
   }
   for (let y = 142; y < 172; y += 4.5) rect('#dfe9e2', 586, y, 640, y + 1.6)
+  // Small things in front of the flat walls: fittings, frames, papers, a rail.
+  for (const [x0, y0, x1, y1] of [
+    [40, 100, 140, 160],
+    [222, 92, 300, 160],
+    [358, 112, 436, 160],
+    [480, 60, 680, 140],
+  ]) {
+    for (let i = 0; i < (x1 - x0) * 0.9; i++) {
+      const x = x0 + r() * (x1 - x0),
+        y = y0 + r() * (y1 - y0),
+        tall = r() < 0.5
+      rect(
+        some(['rgba(20,28,26,.55)', 'rgba(60,72,68,.45)', 'rgba(250,255,250,.6)', 'rgba(150,120,80,.4)']),
+        x,
+        y,
+        x + (tall ? 0.8 : 1.5 + r() * 4),
+        y + (tall ? 2 + r() * 6 : 0.8),
+      )
+    }
+  }
   rect('#cfd9cd', 500, 139, 552, 146)
   rect('#29456f', 478, 118, 612, 123.5)
   rect('#b9c9cb', 478, 115.5, 680, 118)
@@ -2304,9 +2641,11 @@ function room(geo) {
       // Light from the atrium catches a few of them; the rest are nearly black.
       const roll = Math.sin(p.phase * 77.7) * 5371.3,
         u = roll - Math.floor(roll),
-        k = u < 0.2 ? 1.35 : 0.3
-      if (u < 0.08) p.shirt = u < 0.05 ? 0xe6e6da : 0xb4a58c
+        k = u < 0.34 ? 1.5 : 0.34
+      if (u < 0.15) p.shirt = u < 0.1 ? 0xe6e6da : u < 0.125 ? 0xc3d0dc : 0xb4a58c
       for (const part of ['skin', 'shirt', 'pants', 'hairColor']) p[part] = shadeHex(p[part], k)
+      // Faces take the light more than cloth does.
+      if (u < 0.34) p.skin = shadeHex(p.skin, 1.06)
       p.lod = d < 10 ? 'hi' : 'lo'
       p.calm = 0.93
       p.rate = 0.7 + r() * 0.5
@@ -2325,7 +2664,10 @@ function room(geo) {
     },
     rim: new T.Vector3(0.34, 0.33, 0.3),
   }
-  const move = crowdOf(scene, geo, materials(lamp), people, { shadows: false, trail: false })
+  const move = crowdOf(scene, geo, materials(lamp), people, {
+    shadows: false,
+    trail: false,
+  })
 
   // Desks among the crowd, with lit strips.
   for (let i = 0; i < 44; i++) {
@@ -2462,11 +2804,14 @@ const patches = video.replace(
    mean/=9.;float l=dot(mean,vec3(.3,.59,.11)),w=1./(.0006+max(0.,square/9.-l*l));
    w*=w;sum+=mean*w;all+=w;
   }
-  c=mix(c,sum/all,.5);`,
+  c=mix(c,sum/all,.07);`,
 )
 
 export function crowd(renderer) {
-  const target = new T.WebGLRenderTarget(960, 540, { type: T.HalfFloatType, samples: 4 })
+  const target = new T.WebGLRenderTarget(960, 540, {
+    type: T.HalfFloatType,
+    samples: 4,
+  })
   target.depthTexture = new T.DepthTexture(960, 540, T.UnsignedIntType)
   const uniforms = {
     source: { value: target.texture },
@@ -2548,7 +2893,7 @@ export function crowd(renderer) {
     uniforms.contact.value = uniforms.outline.value = 0
     for (const [k, x] of Object.entries(set.look)) uniforms[k].value = x
     uniforms.frame.value = Math.floor(v * 30 + 0.01) % 997
-    uniforms.soften.value = name === 'hall' ? 1.6 : 0
+    uniforms.soften.value = name === 'hall' ? 0.3 : 0
     uniforms.nf.value.set(set.cam.near, set.cam.far)
     renderer.setRenderTarget(null)
     quad.material = name === 'hall' ? patched : plain
@@ -2570,25 +2915,53 @@ export function crowd(renderer) {
     ]),
     ...Object.keys(builders).flatMap((name) => [
       () => get(name),
+      // The hall's models arrive by themselves; what follows needs them. Not for ever: the other
+      // pictures must be ready too.
+      function wait() {
+        if (get(name).ready?.() === false && waited++ < 80) return [wait]
+      },
+      function upload() {
+        if (get(name).upload?.(renderer) === false) return [upload]
+      },
+      // Once with the arms up, so what only raised arms use is built before the cut too.
+      () => get(name).update(name === 'hall' ? 596 : 589.57),
       () => get(name).update(589.57),
-      // A few materials at a time, and then a few people at a time.
+      // All the shaders, the shadows' too, built beside the main thread where the browser can, and
+      // waited for before anything is drawn with them.
       () => {
         const { scene, cam } = get(name),
-          each = new Map()
-        scene.traverse(
-          (o) => o.isMesh && each.set(`${o.material.id}${o.isInstancedMesh}${o.receiveShadow}`, o),
-        )
-        return pieces([...each.values()], 2, (some) => {
-          renderer.setRenderTarget(target)
-          for (const o of some) renderer.compile(o, cam, scene)
-          renderer.setRenderTarget(null)
+          shadows = new T.Scene()
+        scene.traverse((o) => {
+          if (!o.customDepthMaterial) return
+          const twin = o.clone()
+          twin.material = o.customDepthMaterial
+          shadows.add(twin)
         })
+        let left = 0
+        renderer.setRenderTarget(target)
+        for (const [what, into] of [[scene], [shadows, scene]]) {
+          left++
+          renderer.compileAsync(what, cam, into).finally(() => left--)
+        }
+        renderer.setRenderTarget(null)
+        return [
+          function linked() {
+            if (left) return [linked]
+          },
+        ]
       },
+      // Then a few things at a time.
       () => {
         const { scene, cam } = get(name),
           all = []
         scene.traverse((o) => o.isMesh && o.visible && all.push(o))
-        return pieces(all, 8, (some) => {
+        // Plain meshes eight at a time; modelled people one group at a time, since each has its own
+        // buffers and the first of a kind its own shaders.
+        const sets = [],
+          plain = all.filter((o) => !o.material.userData.people)
+        for (let i = 0; i < plain.length; i += 8) sets.push(plain.slice(i, i + 8))
+        for (const o of all) if (o.material.userData.people) sets.push([o])
+        return pieces(sets, 1, ([some]) => {
           for (const o of all) o.layers.mask = 0
           for (const o of some) o.layers.mask = 1
           const update = renderer.shadowMap.autoUpdate
@@ -2603,6 +2976,8 @@ export function crowd(renderer) {
       // Drawn to the canvas, which the programme paints over in the same frame. The programme's camera
       // looks elsewhere now, so nothing of the towers is culled: their shaders must compile here.
       (game) => {
+        // The hall's figures have all been drawn by now; only its own finishing shader is left.
+        if (name === 'hall') return readyFinish()
         if (name !== 'shore') return draw(name, 589.57)
         const culled = []
         for (const o of [...game.keep, ...game.show]) o.traverse((c) => c.frustumCulled && culled.push(c))
@@ -2612,12 +2987,51 @@ export function crowd(renderer) {
       },
     ]),
   ]
-  let calls = 0
-  const warm = (game) => {
-    if (calls++ % 5) return
-    // A step may turn out to be several.
-    const more = steps.shift()?.(game)
-    if (typeof more?.[0] === 'function') steps.unshift(...more)
+  // Built beside the main thread, then run once over a single point of the canvas.
+  const readyFinish = () => {
+    const scene = new T.Scene(),
+      cam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+    scene.add(new T.Mesh(new T.PlaneGeometry(2, 2), patched))
+    let done = false
+    renderer.compileAsync(scene, cam).finally(() => (done = true))
+    return [
+      function linked() {
+        if (!done) return [linked]
+        const { x, y, z, w } = renderer.getScissor(new T.Vector4()),
+          test = renderer.getScissorTest()
+        renderer.setScissor(0, 0, 1, 1)
+        renderer.setScissorTest(true)
+        renderer.render(scene, cam)
+        renderer.setScissor(x, y, z, w)
+        renderer.setScissorTest(test)
+      },
+    ]
   }
-  return { draw, warm }
+  let calls = 0,
+    waited = 0
+  // The first drawings of the whole hall at once hold the picture up, however ready its parts are. So
+  // it is rehearsed unseen in every frame of the last four seconds before the cut, for the first two
+  // with a few more of its people each time. Drawing it only now and then does not help.
+  const TURNS = 120
+  let turn = 0,
+    all = null
+  const rehearse = () => {
+    turn++
+    if (!all) get('hall').scene.traverse((o) => o.isMesh && (all ??= []).push(o))
+    all.forEach((o, k) => (o.layers.mask = k < (all.length * turn) / TURNS ? 1 : 0))
+    draw('hall', 589.57)
+    for (const o of all) o.layers.mask = 1
+  }
+  const warm = (game, v) => {
+    if (!steps.length && v > 585.4) return rehearse()
+    if (calls++ % 3) return
+    // A step may turn out to be several.
+    if (steps.length) {
+      const more = steps.shift()(game)
+      if (typeof more?.[0] === 'function') steps.unshift(...more)
+    }
+  }
+  // The hall's people, fetched well ahead of their shot.
+  const fetchPeople = () => loadModels(PEOPLE).catch(() => {})
+  return { draw, warm, fetchPeople }
 }
