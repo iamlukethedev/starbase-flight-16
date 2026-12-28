@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { filtered } from './flats'
 import { later } from './later'
+import { lean } from './lean'
 import { paintMaps } from './paintmaps'
 // Painting the maps of the ground takes about half a second and nothing shows them for eighteen, so a
 // worker paints them while the game loads and they go to the card a piece at a time in idle moments.
@@ -21,13 +22,13 @@ export function groundMaps(uniforms, renderer) {
     if (ready) return
     ready = true
     worker?.terminate()
-    maps ??= wrap(paintMaps())
+    maps ??= wrap(paintMaps(lean))
     const [sheets, far, glint] = maps
     if (sent < sheets.image.depth) {
       // Not all of it has gone up yet: send the lot.
       sheets.clearLayerUpdates()
       sheets.needsUpdate = true
-    }
+    } else if (lean) sheets.image.data = null
     for (const name of ['flats', 'farMap', 'sketch']) uniforms[name].value.dispose()
     uniforms.flats.value = sheets
     uniforms.farMap.value = far
@@ -37,6 +38,7 @@ export function groundMaps(uniforms, renderer) {
   if (typeof Worker === 'undefined' || typeof OffscreenCanvas === 'undefined') show()
   else {
     worker = new Worker(new URL('./mapworker.js', import.meta.url), { type: 'module' })
+    worker.postMessage(lean)
     worker.onerror = () => later(show)
     worker.onmessage = ({ data }) => {
       worker.terminate()

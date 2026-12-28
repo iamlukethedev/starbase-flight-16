@@ -148,16 +148,34 @@ function sheet() {
   road.fillRect(0, 0, N, N)
   return { g, road }
 }
-// The sheets ride in one array, ground in red, green and blue and the road in alpha.
-function stack(sheets) {
-  const data = new Uint8Array(N * N * 4 * sheets.length)
-  sheets.forEach(({ g, road }, n) => {
-    const out = data.subarray(N * N * 4 * n, N * N * 4 * (n + 1)),
+// Half the size each way, every four points averaged.
+export function halved({ data, width, height }) {
+  const w = width / 2,
+    h = height / 2,
+    out = new Uint8Array(w * h * 4),
+    row = width * 4
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++)
+      for (let k = 0; k < 4; k++) {
+        const i = 2 * y * row + 8 * x + k
+        out[(y * w + x) * 4 + k] = (data[i] + data[i + 4] + data[i + row] + data[i + row + 4] + 2) >> 2
+      }
+  return { data: out, width: w, height: h }
+}
+// The sheets ride in one array, ground in red, green and blue and the road in alpha. Each is painted
+// when its turn comes and its canvases are let go, so that they are never all there at once.
+function stack(makers, half) {
+  const M = half ? N / 2 : N,
+    data = new Uint8Array(M * M * 4 * makers.length)
+  makers.forEach((make, n) => {
+    const { g, road } = make(),
+      own = g.getImageData(0, 0, N, N),
       r = road.getImageData(0, 0, N, N).data
-    out.set(g.getImageData(0, 0, N, N).data)
-    for (let i = 0; i < out.length; i += 4) out[i + 3] = r[i]
+    for (let i = 0; i < r.length; i += 4) own.data[i + 3] = r[i]
+    for (const c of [g.canvas, road.canvas]) c.width = c.height = 1
+    data.set(half ? halved(own).data : own.data, M * M * 4 * n)
   })
-  return filtered(new T.DataArrayTexture(data, N, N, sheets.length))
+  return filtered(new T.DataArrayTexture(data, M, M, makers.length))
 }
 export function filtered(t) {
   t.minFilter = T.LinearMipmapLinearFilter
@@ -1009,7 +1027,7 @@ function ridges({ g }) {
   }
 }
 
-export function flatsMaps() {
+export function flatsMaps(half) {
   // Where the two drones disagree by their pose errors, each keeps its own picture on top.
   const west = sheet(),
     east = sheet()
@@ -1022,7 +1040,7 @@ export function flatsMaps() {
   fromArms({ g: east.g })
   fromPad(east)
   return {
-    sheets: stack([liftoff(), west, east, ring(), beyond(), perchMap(), padMap(), armsMap()]),
+    sheets: stack([liftoff, () => west, () => east, ring, beyond, perchMap, padMap, armsMap], half),
     far: farMap(),
   }
 }

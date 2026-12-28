@@ -1,3 +1,4 @@
+import { lean } from './lean'
 import * as T from 'three'
 import { smoothNoise } from './column'
 import { develop, exposure } from './hullview'
@@ -11,8 +12,8 @@ import { later, warm } from './later'
 // into a sheet; after that a cloud in the picture costs no more than a card.
 const COLS = 4,
   ROWS = 3,
-  WIDE = 640,
-  HIGH = 400
+  WIDE = lean ? 320 : 640,
+  HIGH = lean ? 200 : 400
 const ALOFT = [0.25, 0.85, 0.5],
   BEHIND = [-0.42, 0.8, -0.28]
 // A kind: base height, how torn, density, seed, sun; then lobes of x, y, half width, half height.

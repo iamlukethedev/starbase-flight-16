@@ -7,6 +7,7 @@ import { Broadcast } from './broadcast'
 import { BroadcastSound, prepareSound } from './broadcast-sound'
 import { Overlay, overlayState } from './overlay'
 import { startLater, later } from './later'
+import { lean } from './lean'
 const castAudio = new BroadcastSound()
 const $ = (id) => document.getElementById(id),
   qa = (q) => document.querySelectorAll(q)
@@ -67,6 +68,14 @@ function load() {
   }
 }
 const world = load()
+// A phone may take the graphics back while the page is away, and the pictures cannot be sent again.
+if (lean)
+  $('world').addEventListener('webglcontextlost', () => {
+    $('loader').innerHTML =
+      '<h2>The phone paused the graphics</h2><p>It ran short of memory. Reload to carry on.</p><button>Reload</button>'
+    $('loader').querySelector('button').onclick = () => location.reload()
+    $('loader').hidden = false
+  })
 const frame = $('frame')
 const overlay = new Overlay(frame)
 const live = () => !menu && game instanceof Broadcast

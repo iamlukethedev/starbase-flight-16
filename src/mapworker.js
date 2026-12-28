@@ -1,6 +1,8 @@
 import { paintMaps } from './paintmaps'
-const maps = paintMaps()
-postMessage(
-  maps,
-  maps.map((m) => m.data.buffer),
-)
+onmessage = ({ data: half }) => {
+  const maps = paintMaps(half)
+  postMessage(
+    maps,
+    maps.map((m) => m.data.buffer),
+  )
+}

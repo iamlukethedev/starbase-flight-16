@@ -4,6 +4,7 @@
 // and from when, so that a frame depends on the programme's time alone.
 import * as T from 'three'
 import { binary } from './peoplebin'
+import { lean } from './lean'
 import { FPS, PRE, CLAPS, RISES } from './peoplemoves'
 
 export { PRE, CLAPS, RISES }
@@ -31,11 +32,21 @@ function bakeApart(base, sex, id) {
 async function picture(url, srgb) {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`${response.status} ${url}`)
-  const bitmap = await createImageBitmap(await response.blob(), {
+  let bitmap = await createImageBitmap(await response.blob(), {
     imageOrientation: 'flipY',
     premultiplyAlpha: 'none',
     colorSpaceConversion: 'none',
   })
+  if (lean) {
+    const full = bitmap
+    bitmap = await createImageBitmap(full, {
+      resizeWidth: full.width / 2,
+      resizeHeight: full.height / 2,
+      premultiplyAlpha: 'none',
+      colorSpaceConversion: 'none',
+    })
+    full.close()
+  }
   const t = new T.Texture(bitmap)
   t.flipY = false
   if (srgb) t.colorSpace = T.SRGBColorSpace

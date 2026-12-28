@@ -47,6 +47,7 @@ import { bursts } from './bursts'
 import { column } from './column'
 import { crowd, picture } from './crowd'
 import { splitView } from './splitview'
+import { slim } from './lean'
 const pi = Math.PI
 export const V = (...args) => new T.Vector3(...args)
 export function init(canvas, ready) {
@@ -71,6 +72,7 @@ export function init(canvas, ready) {
     alpha: false,
     powerPreference: 'high-performance',
   })
+  slim(renderer)
   const scene = new T.Scene(),
     cam = new T.PerspectiveCamera(42, 1, 0.4, 300000)
   const compact = matchMedia('(pointer:coarse)').matches
@@ -150,6 +152,8 @@ export function init(canvas, ready) {
     shadowOn: { value: 0 },
     shadowTexel: { value: 1 / sun.shadow.mapSize.x },
   }
+  // Read again for the height of the ground.
+  uniforms.relief.value.userData.keep = true
   const skybox = backdrop(scene, uniforms, compact)
   scene.fog = new T.FogExp2(0x9fb4cc, 0.0002)
   const terrain = landscape(scene, uniforms, compact, renderer)

@@ -1,3 +1,4 @@
+import { lean } from './lean'
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { develop, exposure, flow, points, random } from './hullview'
@@ -1142,7 +1143,7 @@ export function bellyView(scene, renderer) {
     t.anisotropy = 1
     return t
   }
-  const clouds = new T.WebGLRenderTarget(CW * 2, CH * 2, {
+  const clouds = new T.WebGLRenderTarget(CW * (lean ? 1 : 2), CH * (lean ? 1 : 2), {
     depthBuffer: false,
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,

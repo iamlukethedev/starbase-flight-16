@@ -1,3 +1,4 @@
+import { lean } from './lean'
 import * as T from 'three'
 import { later } from './later'
 import { X, Y, W, H, low, high } from './climbsheets'
@@ -5,7 +6,7 @@ export { X, Y, W, H }
 
 // Takes the soft shapes of climbsheets.js; the graphics card breaks their edges into inlets and lobes,
 // fills the masses with their own grain and lays the surf, once for each painting.
-const SIZE = [3120, 1920]
+const SIZE = lean ? [1560, 960] : [3120, 1920]
 
 const bake = `precision highp float;
 uniform sampler2D base,wet,land,fen,over;uniform vec2 shore[16],ridge[8];uniform int ns,nr;uniform vec2 fray;uniform float tight;
