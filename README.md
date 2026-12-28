@@ -6,7 +6,7 @@ An independent 3D interpretation of the December 21–22, 2026 Starship mission.
 
 ## Play
 
-**Launch broadcast** is the default. It replays the mission as a live webcast: ten minutes 20 seconds, cut shot for shot like the public coverage, with the same camera positions, telemetry graphics, clock and radio callouts timed to match. You take the controls for both catches. Chapters along the timeline jump to any part. The scenes, graphics, sound and voices are made for this project; no footage or audio from the coverage is included. The spectators in the split screen are generic figures and portray nobody: twelve avatars from the [Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT), dressed and recoloured, fill the hall, and simpler hand-made figures stand on the shore and in the control room.
+**Launch broadcast** is the default. It replays the mission as a live webcast: ten minutes 20 seconds, cut closely after the public coverage, with more of the crowd and of Starship's return, and with the same camera positions, telemetry graphics, clock and radio callouts timed to match. You take the controls for both catches. Chapters along the timeline jump to any part. The scenes, graphics, sound and voices are made for this project; no footage or audio from the coverage is included. The spectators in the split screen are generic figures and portray nobody: twelve avatars from the [Microsoft Rocketbox library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT), dressed and recoloured, fill the hall, and simpler hand-made figures sit in the control room. They watch the launch, cheer both catches as they happen, and are heard: hundreds of generated voices, mixed by `tools/make-crowd.py`. In free flight the caught booster waits in the second tower's arms while Starship comes home.
 
 **Free flight**, Booster catch and Ship catch are the original game. A free flight takes 3 minutes 27 seconds at 1×. The displayed mission clock advances faster than simulation time on long coasts. The rate control cycles through 1×, 2×, 4× and 0.5×.
 
@@ -14,7 +14,7 @@ An independent 3D interpretation of the December 21–22, 2026 Starship mission.
 - Adjust thrust with Shift and Ctrl, + and −, or the on-screen thrust buttons. On approach, watch distance to the arms and vertical speed. Release trim before the pins reach the arms. Sustained extra thrust can make you miss the window. Reducing thrust can cause a hard landing.
 - Center the marker on approach. A catch requires the pins to descend to the raised supports within 2 m of center at 2.4 m/s or slower, with at most 2.5° of tilt. Release the controls gently. If you miss, retry the approach from the result screen.
 - Assisted guidance corrects drift automatically. Pick Precision in Settings for manual crosswind correction during landing. Both modes guide the gravity turn, engine sequence and orbital route. The arms close based on the distance to the pins.
-- Drag the view and scroll or pinch to zoom. Double-click to reset. Press C to cycle between tracking, side, low angle and onboard cameras. Space or Escape pauses the game. M toggles synthesized audio, initially muted. F toggles fullscreen where available.
+- Drag the view and scroll or pinch to zoom. Double-click to reset. Press C to cycle between tracking, side, low angle and onboard cameras. Space or Escape pauses the game. Sound is on from the first tap; M mutes it. F toggles fullscreen where available.
 
 ## Run and verify
 

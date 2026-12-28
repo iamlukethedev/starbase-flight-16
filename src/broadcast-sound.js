@@ -24,6 +24,7 @@ const steps = (table, v) => table.reduce((value, [from, next]) => (v >= from ? n
 const SHOTS = [
   [0, 'pad', 'booster'],
   [18.16, 'drone', 'booster'],
+  [38.4, 'hall', 'booster'],
   [43.31, 'onboard', 'ship'],
   [64.97, 'tracking', 'booster'],
   [92, 'onboard', 'ship'],
@@ -34,9 +35,11 @@ const SHOTS = [
   [367.88, 'tracking', 'booster'],
   [395.56, 'drone', 'booster'],
   [458.5, 'onboard', 'ship'],
-  [499.4, 'tracking', 'ship'],
-  [561.84, 'pad', 'ship'],
-  [572.12, 'drone', 'ship'],
+  [486, 'tracking', 'ship'],
+  [558.1, 'drone', 'ship'],
+  [565.2, 'pad', 'ship'],
+  [570.9, 'hall', 'ship'],
+  [575.6, 'drone', 'ship'],
 ]
 const BOOSTER = [
   [0, 0],
@@ -87,6 +90,45 @@ const ALTITUDE = {
     [571, 0.1],
   ],
 }
+// The people: [v, cheering, clapping, talking]. They are heard a little beyond their own pictures.
+const CROWD = [
+  [17, 0, 0, 0],
+  [18.6, 0.12, 0, 0],
+  [27, 0.16, 0, 0],
+  [38.2, 0.12, 0.04, 0],
+  [38.6, 0.42, 0.75, 0.15],
+  [41, 0.6, 0.8, 0.1],
+  [43.2, 0.62, 0.8, 0.1],
+  [44, 0, 0, 0],
+  [405.8, 0, 0, 0],
+  [406.6, 0.3, 0, 0],
+  [407.7, 0.6, 0.2, 0],
+  [411.8, 0.5, 0.3, 0],
+  [413, 0.32, 0.16, 0],
+  [420, 0.1, 0.05, 0],
+  [426, 0, 0, 0],
+  [562, 0, 0, 0],
+  [568, 0.08, 0, 0.1],
+  [570.5, 0.16, 0, 0],
+  [571.1, 1.15, 0.5, 0],
+  [575.4, 1.1, 0.8, 0],
+  [576.4, 0.5, 0.35, 0],
+  [589.3, 0.34, 0.3, 0],
+  [589.8, 0.7, 0.75, 0],
+  [597.7, 0.9, 0.6, 0],
+  [602.3, 0.7, 0.3, 0],
+  [605.2, 0.6, 0.6, 0],
+  [606.4, 0.24, 0.2, 0],
+  [617, 0.12, 0.1, 0],
+  [619.6, 0, 0, 0],
+]
+export const crowdAt = (v) =>
+  [1, 2, 3].map((j) =>
+    curve(
+      CROWD.map((row) => [row[0], row[j]]),
+      v,
+    ),
+  )
 // One-off effects: [v, buffer name, gain].
 const EFFECTS = [
   [392, 'boom', 0.9],
@@ -287,6 +329,38 @@ export function prepareSound() {
   return !!samples
 }
 
+// The callouts as files, fetched while the title screen is up so that the first number is not missed.
+const fetched = new Map()
+export function fetchRadio(url = '/radio/') {
+  if (!fetched.has(url)) {
+    const work = (async () => {
+      const index = await (await fetch(url + 'index.json')).json()
+      return Promise.all(
+        index.map(async (clip) => ({
+          ...clip,
+          data: await (await fetch(url + clip.id + '.m4a')).arrayBuffer(),
+        })),
+      )
+    })()
+    // A failure is not kept, so the next start tries again.
+    work.catch(() => fetched.delete(url))
+    fetched.set(url, work)
+  }
+  return fetched.get(url)
+}
+
+// The crowd's loops, made by tools/make-crowd.py.
+const PEOPLE = ['cheer', 'clap', 'murmur']
+let voices
+export function fetchCrowd(url = '/crowd/') {
+  voices ??= Promise.all(PEOPLE.map(async (name) => (await fetch(url + name + '.m4a')).arrayBuffer()))
+  voices.catch(() => (voices = null))
+  return voices
+}
+
+// The first number may start a little late, as long as it is over before the second.
+const opening = (v) => (v < 0.4 ? 0 : v - 0.03)
+
 export class BroadcastSound {
   // context: an existing (Offline)AudioContext. radioGain / bedGain: 0 gives a single stem.
   constructor({ context, url = '/radio/', radioGain = 1, bedGain = 1 } = {}) {
@@ -374,22 +448,49 @@ export class BroadcastSound {
       hiss: loop(beds.hiss, compressor),
     }
 
+    this.crowd = []
+    this.gather(this.duckBand)
     this.clips = []
     this.live = []
     this.previous = undefined
     this.ready = this.load()
   }
 
+  // The crowd joins in once its sounds are here.
+  async gather(to) {
+    const ctx = this.ctx
+    try {
+      const loops = await Promise.all((await fetchCrowd()).map((data) => ctx.decodeAudioData(data.slice(0))))
+      if (this.ctx !== ctx) return
+      this.crowd = loops.map((buffer) => {
+        const source = ctx.createBufferSource(),
+          level = ctx.createGain()
+        source.buffer = buffer
+        source.loop = true
+        // Clear of the silence that encoding leaves at either end.
+        source.loopStart = 0.08
+        source.loopEnd = buffer.duration - 0.08
+        level.gain.value = 0
+        source.connect(level).connect(to)
+        source.start(0, 0.08)
+        this.sources.push(source)
+        return level.gain
+      })
+    } catch (error) {
+      console.warn('Crowd sound unavailable', error)
+    }
+  }
+
   async load() {
     const { url } = this.options
     const ctx = this.ctx
     try {
-      const index = await (await fetch(url + 'index.json')).json()
+      // Decoding empties what it is given, so it gets a copy.
       const clips = await Promise.all(
-        index.map(async (clip) => {
-          const data = await (await fetch(url + clip.id + '.m4a')).arrayBuffer()
-          return { ...clip, buffer: await ctx.decodeAudioData(data) }
-        }),
+        (await fetchRadio(url)).map(async ({ data, ...clip }) => ({
+          ...clip,
+          buffer: await ctx.decodeAudioData(data.slice(0)),
+        })),
       )
       if (this.ctx === ctx) this.clips = clips
     } catch (error) {
@@ -400,7 +501,7 @@ export class BroadcastSound {
   // Bed levels and filter cut-off as a pure function of v (plus optional live overrides).
   mix(v, { shot, engines, altitude, speed, distance } = {}) {
     const [, microphone, vehicle] = SHOTS.reduce((found, s) => (v >= s[0] ? s : found), SHOTS[0])
-    const kind = ['pad', 'drone', 'onboard', 'tracking'].includes(shot) ? shot : microphone
+    const kind = ['pad', 'drone', 'onboard', 'tracking', 'hall'].includes(shot) ? shot : microphone
     // Until the ship lights its engines the stack is one structure, driven by the booster.
     const lit = (at) => steps(vehicle === 'ship' && at >= 157 ? SHIP : BOOSTER, at)
     // Distant microphones hear the engines late.
@@ -444,6 +545,11 @@ export class BroadcastSound {
       if (v > 406 && v < 458) m.hiss = 0.34 * smooth(406, 421, v) * (1 - 0.8 * smooth(428, 458, v))
       if (v > 571) m.hiss = 0.3 * smooth(571, 574, v) * (1 - 0.7 * smooth(585, 605, v))
       m.roar += 0.02
+    } else if (kind === 'hall') {
+      // Indoors only the lowest notes come through the walls.
+      fire(0.34, 0.1, 0)
+      m.cutoff = 240
+      m.rumble += 0.01
     } else if (kind === 'onboard') {
       // Structure-borne: almost nothing above a few hundred hertz.
       fire(0.95, 0.6, 0.1)
@@ -471,8 +577,13 @@ export class BroadcastSound {
     this.master.gain.setTargetAtTime(!enabled ? 0 : playing ? 1 : 0, now, 0.065)
     const m = this.mix(v, live)
     for (const [name, param] of Object.entries(this.levels)) param.setTargetAtTime(m[name], now, 0.06)
+    const people = crowdAt(v)
+    this.crowd.forEach((level, i) => level.setTargetAtTime(people[i], now, 0.05))
     this.air.frequency.setTargetAtTime(m.cutoff, now, 0.05)
-    this.schedule(v, playing && enabled && rate === 1)
+    // What is played now is heard a little later, much later over wireless headphones.
+    const lag = Math.min(0.4, ctx.outputLatency || ctx.baseLatency || 0)
+    const awake = !!this.options.context || ctx.state === 'running'
+    this.schedule(v + lag, awake && playing && enabled && rate === 1)
   }
 
   schedule(v, running) {
@@ -482,15 +593,18 @@ export class BroadcastSound {
       this.cancel()
       // Anything due before this moment is skipped, not replayed.
       this.cursor = v - 0.03
+      this.spoken = opening(v)
     }
     this.previous = v
     if (!running) return
     const horizon = v + 0.15
-    const due = (at) => at >= this.cursor && at < horizon
+    const due = (at, from = this.cursor) => at >= from && at < horizon
+    // Until the callouts have loaded, none has been passed over but those whose moment has gone.
+    if (!this.clips.length) this.spoken = opening(v)
     for (const clip of this.clips) {
       const at = clip.v - clip.lead
       const when = now + Math.max(0, at - v)
-      if (!due(at) || when < this.busy - 0.05) continue
+      if (!due(at, this.spoken) || when < this.busy - 0.05) continue
       this.busy = when + clip.duration
       this.play(clip.buffer, this.radio, 1, when)
       this.duck(when, this.busy)
@@ -498,6 +612,7 @@ export class BroadcastSound {
     for (const [at, name, level] of EFFECTS)
       if (due(at)) this.play(this.buffers[name], this.effects, level, now + Math.max(0, at - v))
     this.cursor = Math.max(this.cursor, horizon)
+    if (this.clips.length) this.spoken = this.cursor
   }
 
   play(buffer, to, level, when) {

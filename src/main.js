@@ -4,7 +4,7 @@ const engineAudio = new Soundscape()
 import { init } from './world'
 import { Pilot, clamp, sample } from './mission'
 import { Broadcast } from './broadcast'
-import { BroadcastSound, prepareSound } from './broadcast-sound'
+import { BroadcastSound, fetchCrowd, fetchRadio, prepareSound } from './broadcast-sound'
 import { Overlay, overlayState } from './overlay'
 import { startLater, later } from './later'
 import { lean } from './lean'
@@ -15,10 +15,9 @@ const icon = (d) => '<svg viewBox="0 0 24 24"><path d="' + d + '"/></svg>'
 const muteIcon = () =>
   icon('M3 9h4l5-4v14l-5-4H3Z ' + (sound ? 'M16 9q3 3 0 6m3-9q6 6 0 12' : 'M16 10l5 5m0-5-5 5'))
 let blur = true,
-  sound = false,
+  sound = true,
   manual = false,
   start = 'live',
-  heard = false,
   game = new Pilot(),
   view,
   menu = true,
@@ -55,6 +54,8 @@ function load() {
           running = true
           $('loader').hidden = true
           startLater()
+          fetchRadio().catch(() => {})
+          fetchCrowd().catch(() => {})
           const tune = () => prepareSound() || later(tune)
           later(tune)
         })
@@ -97,9 +98,23 @@ const microphone = {
 }
 function hear(s, playing) {
   if (live())
-    castAudio.update({ v: game.v, playing, enabled: sound, rate, shot: microphone[s.cast.id] ?? 'drone' })
+    castAudio.update({
+      v: game.v,
+      playing,
+      enabled: sound,
+      rate,
+      shot: s.cast.crowd ?? microphone[s.cast.id] ?? 'drone',
+    })
   else castAudio.update({ v: 0, playing: false, enabled: false })
-  engineAudio.update(s, sound && !live(), !playing, game.trim || 0)
+  engineAudio.update(s, sound && !menu && !live(), !playing, game.trim || 0)
+}
+// Sound is on from the start. Browsers only let it begin with a tap or a key, which every flight does.
+function listen() {
+  // Like any video, it is heard on an iPhone whose silent switch is on.
+  if (navigator.audioSession) navigator.audioSession.type = 'playback'
+  // The programme and free flight each have a sound engine of their own.
+  if (live()) castAudio.start()
+  else engineAudio.start()
 }
 function go(t) {
   menu = t === undefined
@@ -111,8 +126,7 @@ function go(t) {
         ? new Broadcast(t.v)
         : new Pilot(menu ? -8 : t, manual)
   document.body.classList.toggle('live', live())
-  // Free flight has a sound engine of its own, begun with its first flight.
-  if (sound && !live()) engineAudio.start()
+  if (sound && !menu) listen()
   frame.hidden = !live()
   document.querySelector('main').hidden = !menu
   document.body.classList.toggle('playing', !menu)
@@ -121,11 +135,6 @@ function go(t) {
   $('rate').textContent = '1×'
   dialog.close()
   clear()
-  if (live() && !heard) {
-    // The programme is made to be heard, so it opens with sound until someone mutes it.
-    heard = true
-    if (!sound) $('audio').click()
-  }
 }
 qa('[data-start]').forEach(
   (b) =>
@@ -144,11 +153,7 @@ $('rate').onclick = () => {
 }
 $('audio').onclick = () => {
   sound = !sound
-  heard = true
-  if (sound) {
-    castAudio.start()
-    if (!live()) engineAudio.start()
-  }
+  if (sound) listen()
   hear(game.telemetry(), !dialog.open)
   $('audio').innerHTML = muteIcon()
 }
@@ -477,7 +482,7 @@ if (import.meta.env.DEV)
       return game
     },
     cast(v) {
-      heard = true
+      sound = false
       go({ v })
       running = false
       this.render()

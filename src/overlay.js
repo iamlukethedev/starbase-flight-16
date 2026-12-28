@@ -106,58 +106,6 @@ function clockAt(v) {
 
 // When the instruments make way for the small clock in the corner.
 const CHIP = 577.15
-// The viewer count beside the LIVE mark, as the programme showed it.
-const VIEWS = [
-  [0, '537.4K'],
-  [15, '541.4K'],
-  [32, '541.5K'],
-  [46, '547.7K'],
-  [60, '550.7K'],
-  [74, '554K'],
-  [90, '557.2K'],
-  [106, '560.2K'],
-  [120, '563.0K'],
-  [136, '566.2K'],
-  [150, '569.2K'],
-  [162, '571.0K'],
-  [178, '574.5K'],
-  [194, '577K'],
-  [212, '579.8K'],
-  [226, '582.2K'],
-  [240, '584.7K'],
-  [262, '587.4K'],
-  [282, '592.7K'],
-  [300, '595.3K'],
-  [316, '597.9K'],
-  [332, '600.5K'],
-  [346, '602.8K'],
-  [360, '605.2K'],
-  [376, '607.9K'],
-  [392, '610.2K'],
-  [406, '612.1K'],
-  [420, '615K'],
-  [441, '618.3K'],
-  [459, '4.1M'],
-]
-function views(v) {
-  let out = VIEWS[0][1]
-  for (const [from, count] of VIEWS) if (v >= from) out = count
-  return out
-}
-// From the way home on the programme carries captions: our own radio calls, as they are heard.
-const CALLS = [
-  [407.4, 'Booster caught!'],
-  [462.4, 'Ship on a nominal trajectory.'],
-  [512.4, 'Ship is transonic.'],
-  [553.3, 'Landing burn.'],
-  [555.5, 'Flip maneuver.'],
-  [572.4, 'Ship caught!'],
-]
-const said = (v) =>
-  CALLS.filter(([from]) => v >= from)
-    .map(([, line]) => line)
-    .join(' ')
-
 /**
  * Overlay state for video time v (seconds, 0..620). `live` may override speed (km/h), altitude (km)
  * and enginesLit of the primary vehicle: stack (v<209), booster (209..411), ship (v>=411).
@@ -233,8 +181,6 @@ export function overlayState(v, live = {}) {
     },
     corner: v >= CHIP,
     fade: v < CHIP ? clamp((CHIP - v) / 0.25) : clamp((v - CHIP - 0.35) / 0.75),
-    views: views(v),
-    said: v < 459 ? '' : said(v),
     visible: true,
     gaugesIn: clamp((v - 7) / 0.8),
   }
@@ -980,50 +926,6 @@ function drawCornerText(g, clock) {
   text(g, CAPTION, 42.5, 138, 10, 1.6, white(0.68), 158, 'left')
 }
 
-// ---- LIVE mark and captions
-
-const SANS = "'Helvetica Neue', Helvetica, Arial, sans-serif"
-function drawLive(g, count) {
-  g.font = `500 14.5px ${SANS}`
-  g.textBaseline = 'middle'
-  const words = `${count} views`,
-    wide = g.measureText(words).width + 17
-  g.fillStyle = 'rgba(8,8,10,.86)'
-  g.beginPath()
-  g.roundRect(52, 1047, wide + 3, 21, [0, 5, 5, 0])
-  g.fill()
-  g.fillStyle = '#d8377a'
-  g.beginPath()
-  g.roundRect(12, 1047, 43, 21, [5, 0, 0, 5])
-  g.fill()
-  g.fillStyle = 'rgba(255,255,255,.94)'
-  g.fillText(words, 63, 1058)
-  g.font = `700 13px ${SANS}`
-  g.textAlign = 'center'
-  g.fillText('LIVE', 33.5, 1058)
-  g.textAlign = 'left'
-}
-
-function drawSaid(g, words) {
-  g.fillStyle = 'rgba(0,0,0,.8)'
-  g.beginPath()
-  g.roundRect(686, 943, 548, 109, 4)
-  g.fill()
-  g.strokeStyle = white(0.13)
-  g.lineWidth = 1
-  g.stroke()
-  g.font = `400 17px ${SANS}`
-  g.textBaseline = 'middle'
-  g.fillStyle = 'rgba(255,255,255,.95)'
-  const rows = ['']
-  for (const word of words.split(' ')) {
-    const next = `${rows.at(-1)} ${word}`.trim()
-    if (g.measureText(next).width > 500) rows.push(word)
-    else rows[rows.length - 1] = next
-  }
-  rows.slice(-2).forEach((row, i) => g.fillText(row, 710, 985 + i * 24.5))
-}
-
 // ---------------------------------------------------------------- component
 
 const num = (x, step) => Math.round((x || 0) / step)
@@ -1070,9 +972,8 @@ export class Overlay {
     }
     this.back = canvas()
     this.front = canvas()
-    this.foot = canvas()
     this.root = root
-    this.keys = { back: '', front: '', foot: '' }
+    this.keys = { back: '', front: '' }
     this.state = null
     this.w = 0
     this.h = 0
@@ -1101,7 +1002,7 @@ export class Overlay {
     this.h = h
     this.dpr = dpr
     this.compact = w < 900 && w < h * 1.1
-    this.keys.back = this.keys.front = this.keys.foot = ''
+    this.keys.back = this.keys.front = ''
     if (this.state) this.update(this.state)
   }
 
@@ -1147,32 +1048,10 @@ export class Overlay {
       if (mode !== 'off') this._drawBack(mode, k)
     }
     this.back.style.opacity = this.front.style.opacity = o.fade ?? 1
-    this._drawFoot(o, show && !this.compact)
     if (frontKey !== this.keys.front) {
       this.keys.front = frontKey
       if (mode !== 'off') this._drawFront(o, mode, k)
     }
-  }
-
-  _drawFoot(o, show) {
-    const key = show && o.views ? `${o.views}|${o.said}` : ''
-    if (key === this.keys.foot) return
-    this.keys.foot = key
-    const c = this.foot,
-      s = this.w / W,
-      height = 150 * s
-    c.hidden = !key
-    c.style.display = key ? 'block' : 'none'
-    if (!key) return
-    c.width = Math.round(this.w * this.dpr)
-    c.height = Math.round(height * this.dpr)
-    c.style.width = `${this.w}px`
-    c.style.height = `${height}px`
-    c.style.bottom = '0'
-    const g = this._context(c)
-    this._place(g, s, 0, height, 0, H)
-    if (o.said) drawSaid(g, o.said)
-    drawLive(g, o.views)
   }
 
   _context(canvas) {

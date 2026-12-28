@@ -168,7 +168,8 @@ function through(path, v) {
 }
 export function direct({ s, game, cam, booster, ship, high, view, shot }) {
   if (import.meta.env.DEV && view.pose) shot = { ...shot, ...view.pose }
-  const v = s.v,
+  // A shot may wear another moment's paint; where things are goes by the real time.
+  const v = s.real ?? s.v,
     kind = shot.kind,
     k = lens(shot.fov || 40)
   cam.clearViewOffset()
@@ -332,7 +333,7 @@ export function direct({ s, game, cam, booster, ship, high, view, shot }) {
       home ? (s.cast.id === 'ground' ? keys.underTower : keys.homecoming) : keys.inbound,
       v,
     )
-    if (s.cast.id === 'flats') h += read(keys.sinking, v)[0]
+    if (s.cast.id === 'flats' && v >= 572) h += read(keys.sinking, v)[0]
     // The perch's second look has the booster a little to the right of the first.
     if (!home && kind === 'perch' && v >= 451.28) side += 10.5
     right.set(1, 0, 0).applyQuaternion(cam.quaternion)

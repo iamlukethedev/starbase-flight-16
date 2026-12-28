@@ -463,13 +463,15 @@ void main(){
     shared.set(s)
     const { at, move, clouds } = views[now],
       [dx, dy] = move ? read(move, s.v) : [0, 0],
+      // A shot that tilts down to this view carries its clouds along.
+      tilt = s.real ? 989 * (Math.tan((read(s.cast.path, s.real)[4] * Math.PI) / 180) + 0.0323) : 0,
       rise = now === 'flip' ? 0.3 + 0.7 * smooth(541, 549, s.v) : 1
     let n = 0
     for (const [name, x, y, w, turn, strength, [sunny, dull], vx = 0, vy = 0] of clouds) {
       const px = x + dx + vx * (s.v - at),
         r = Math.abs(w)
       if (px + r < 0 || px - r > 1280) continue
-      place.setXYZW(n, px, y + dy + vy * (s.v - at), r, (turn * Math.PI) / 180)
+      place.setXYZW(n, px, y + dy + tilt + vy * (s.v - at), r, (turn * Math.PI) / 180)
       kind.setXYZ(n, names.indexOf(name), strength * rise, Math.sign(w))
       lit.setXYZ(n, ...sunny.map((c) => c / 255))
       shade.setXYZ(n, ...dull.map((c) => c / 255))

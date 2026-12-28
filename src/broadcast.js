@@ -121,6 +121,43 @@ const hazier = (v) => {
 const FLAT = [1, 0.47, 1, 0],
   AIR = [1, 0.47, 1.1, 0.3],
   SHADE = [1, 0.47, 1, 0.1, 0.36]
+// The people watching, full screen (src/crowd.js). `time` is the moment of their own film that
+// opens the shot.
+const watchers = (from, crowd, time) => ({
+  from,
+  id: 'crowd',
+  crowd,
+  time,
+  kind: 'move',
+  fov: 22,
+  look: FLAT,
+  land: [0.8, 0.82, 0.74, 0.7],
+  paint: 1,
+  path: [
+    [from, -258, 7, 1593, -81, 4.32],
+    [from + 20, -258, 7, 1593, -81, 4.32],
+  ],
+})
+const drone = {
+  id: 'drone',
+  kind: 'keys',
+  paint: 1,
+  pos: [-281.7, 459.2, -115],
+  fov: 32.35,
+  look: [0.85, 0.5, 0.85, 0.5],
+  land: hazier,
+  sea: [0.78, 0.74, 0.62],
+}
+const booster = {
+  id: 'catch',
+  kind: 'perch',
+  fov: 39.6,
+  away: 303,
+  land: [0.55, 0.52, 0.47, 0.6],
+  look: SHADE,
+  paint: 1,
+  mistAt: overPerch,
+}
 export const shots = [
   {
     from: 0,
@@ -146,17 +183,8 @@ export const shots = [
     look: [0.85, 0.5, 0.85, 0.5],
     land: [0.64, 0.63, 0.61, 1],
   },
-  {
-    from: 24.1,
-    id: 'drone',
-    kind: 'keys',
-    paint: 1,
-    pos: [-281.7, 459.2, -115],
-    fov: 32.35,
-    look: [0.85, 0.5, 0.85, 0.5],
-    land: hazier,
-    sea: [0.78, 0.74, 0.62],
-  },
+  { from: 24.1, ...drone },
+  watchers(38.4, 'hall', 589.8),
   {
     from: 43.31,
     id: 'aft',
@@ -185,17 +213,7 @@ export const shots = [
   { from: 309.53, id: 'fins', kind: 'fins', fov: 75, look: AIR },
   { from: 367.88, id: 'track', kind: 'tele', keys: 'fallTele', look: FLAT, dim: 0.5, veil: 0.12, light: 150 },
   { from: 381.15, id: 'track', kind: 'tele', keys: 'burnTele', look: FLAT, dim: 0.8, veil: 0.06, light: 165 },
-  {
-    from: 395.56,
-    id: 'catch',
-    kind: 'perch',
-    fov: 39.6,
-    away: 303,
-    land: [0.55, 0.52, 0.47, 0.6],
-    look: SHADE,
-    paint: 1,
-    mistAt: overPerch,
-  },
+  { from: 395.56, ...booster },
   {
     from: 432.22,
     id: 'ring',
@@ -229,11 +247,33 @@ export const shots = [
       { id: 'shipaft', kind: 'shipaft', fov: 75, look: AIR },
     ],
   },
-  { from: 494.57, id: 'shipaft', kind: 'shipaft', fov: 75, look: AIR },
-  { from: 499.4, id: 'track', kind: 'tele', keys: 'shipTele', look: FLAT, dim: 0.4, veil: 0.55, light: 100 },
+  { from: 476, id: 'shipaft', kind: 'shipaft', fov: 75, look: AIR },
+  { from: 486, id: 'track', kind: 'tele', keys: 'shipTele', look: FLAT, dim: 0.4, veil: 0.55, light: 100 },
   { from: 538.79, id: 'flip', kind: 'tele', keys: 'flipTele', look: FLAT, dim: 0.5, veil: 0.12, light: 240 },
   {
-    from: 561.84,
+    // From the air: down out of the blue to the open arms. The flats, the sky and the tower are
+    // dressed as in the drone's look after the catch.
+    from: 558.1,
+    id: 'flats',
+    kind: 'move',
+    dress: 572.3,
+    fov: 40.1,
+    look: FLAT,
+    land: [0.8, 0.82, 0.74, 0.7],
+    paint: 1,
+    path: [
+      [558.1, 330, 97, -25.4, 176, 24.5],
+      [558.6, 329, 97.1, -25.4, 175.9, 21.3],
+      [559.2, 328, 97.3, -25.3, 175.7, 17.4],
+      [560.2, 326, 97.6, -25.1, 175.4, 10.8],
+      [561.2, 323, 98, -24.9, 175.1, 5],
+      [562.4, 319.5, 98.6, -24.6, 174.8, 0.9],
+      [563.8, 316, 99.2, -24.3, 174.7, -1.3],
+      [565.4, 312, 99.5, -24, 174.6, -1.85],
+    ],
+  },
+  {
+    from: 565.2,
     id: 'ground',
     kind: 'fixed',
     pos: [196.5, 8.6, -73],
@@ -244,8 +284,9 @@ export const shots = [
     look: SHADE,
     paint: 1,
   },
+  watchers(570.9, 'hall', 594.7),
   {
-    from: 572.12,
+    from: 575.6,
     id: 'flats',
     kind: 'move',
     fov: 40.1,
@@ -273,7 +314,7 @@ export const shots = [
     parts: [
       {
         id: 'near',
-        // The left picture cuts between a hall, the shore and a control room (src/crowd.js).
+        // The left picture cuts from a hall to a control room (src/crowd.js).
         crowd: true,
         kind: 'move',
         fov: 22,

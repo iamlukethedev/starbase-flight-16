@@ -46,12 +46,14 @@ for (const pair of (args.voices ?? '').split(',').filter(Boolean)) {
   voices[role] = voice
 }
 
-// v is the reference video time in seconds; T+0 is v = 17.05.
-const T0 = 17.05
-const numbers = 'Ten Nine Eight Seven Six Five Four Three Two One Zero'.split(' ')
+// v is the reference video time in seconds. The clock on screen turns to n at v = 15 - n (clockAt in
+// src/overlay.js), and each number is said as it appears. The first is there from the opening frame, so
+// it waits a moment for the sound to start.
+const numbers =
+  'Fifteen Fourteen Thirteen Twelve Eleven Ten Nine Eight Seven Six Five Four Three Two One Zero'.split(' ')
 const count = numbers.map((word, i) => {
-  const n = 10 - i
-  return { id: 'count-' + n, v: +(T0 - n).toFixed(2), role: 'director', text: word + '.', count: true }
+  const n = 15 - i
+  return { id: 'count-' + n, v: i ? i + 0.02 : 0.25, role: 'director', text: word + '.', count: true }
 })
 const call = (id, v, role, text) => ({ id, v, role, text })
 const calls = [

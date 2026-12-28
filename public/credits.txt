@@ -13,7 +13,7 @@ No broadcast or press images are included.
 Launch broadcast mode was timed and framed by studying public coverage of the flight. All of its
 imagery, graphics, sound effects and synthetic radio voices were made for this project.
 
-Radio voices are synthetic, generated with Kokoro-82M by hexgrad, Apache License 2.0
+Radio and crowd voices are synthetic, generated with Kokoro-82M by hexgrad, Apache License 2.0
 https://huggingface.co/hexgrad/Kokoro-82M
 
 Texture credits

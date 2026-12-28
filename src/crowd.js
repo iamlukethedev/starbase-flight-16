@@ -1,13 +1,15 @@
-// The left picture of the last split screen: a packed hall, the shore crowd and a control room.
+// The left picture of the last split screen: a packed hall and a control room.
 // Invented low-poly people in small scenes of their own, finished to look like soft video.
 import * as T from 'three'
 import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { soften } from './flats'
+import { lean } from './lean'
+import { shots } from './broadcast'
 import { MEN, WOMEN, PRE, CLAPS, RISES, LAG, loadModels, crowdModel } from './people'
 
 export const CUTS = [597.9, 602.3]
-export const picture = (v) => (v < CUTS[0] ? 'hall' : v < CUTS[1] ? 'shore' : 'room')
+export const picture = (v) => (v < CUTS[1] ? 'hall' : 'room')
 
 const W = 640,
   H = 360,
@@ -1946,178 +1948,6 @@ function hall(geo) {
   }
 }
 
-// The crowd on the near bank; the sky, the water and the marsh behind it are drawn here too,
-// and the game's own towers go in between.
-function shore(geo) {
-  const fov = 22,
-    f = H / 2 / Math.tan((fov * Math.PI) / 360),
-    pitch = 4.32,
-    row = H / 2 + f * Math.tan((pitch * Math.PI) / 180),
-    eye = 2.62
-  const s = stage(fov, eye, row),
-    { scene, at } = s,
-    r = random(23)
-  const behind = new T.Scene()
-  const uniforms = { row: { value: 1 - row / H } }
-  const sky = new T.Mesh(
-    new T.PlaneGeometry(2, 2),
-    new T.ShaderMaterial({
-      uniforms,
-      depthTest: false,
-      depthWrite: false,
-      vertexShader: 'varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}',
-      fragmentShader: `
-      varying vec2 v;uniform float row;
-      float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-      float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-        return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1)),f.x),f.y);}
-      float fbm(vec2 p){return n(p)*.55+n(p*2.3)*.3+n(p*5.1)*.15;}
-      vec3 lin(float r,float g,float b){return pow(vec3(r,g,b)/255.,vec3(2.2));}
-      void main(){
-        vec2 p=vec2(v.x*640.,(1.-v.y)*360.);
-        float hz=(1.-row)*360.;
-        float up=clamp((hz-p.y)/hz,0.,1.);
-        vec3 c=mix(lin(121.,149.,161.),lin(130.,166.,185.),smoothstep(0.,.3,up));
-        c=mix(c,lin(134.,175.,198.),smoothstep(.35,1.,up));
-        // One faint round puff with a fainter one beside it.
-        vec2 wisp=(vec2(fbm(p*.09),fbm(p*.09+5.))-.5)*9.;
-        vec2 q=(p+wisp-vec2(282.,107.))/vec2(15.,9.5),q2=(p+wisp-vec2(246.,106.))/vec2(22.,9.);
-        float puff=.75*exp(-dot(q,q))+.3*exp(-dot(q2,q2));
-        c=mix(c,lin(174.,189.,200.),puff*.55);
-        c*=.86*(1.+(fbm(p*vec2(.008,.03))-.5)*.04);
-        // The sky darkens away from the sun, which stands off to the left.
-        c*=mix(.97,.79,smoothstep(0.,.85,v.x));
-        float below=p.y-hz;
-        if(below>-4.){
-          float ragged=(n(vec2(p.x*.22,3.))*.7+n(vec2(p.x*.6,9.))*.3)*4.-.6;
-          vec3 marsh=mix(lin(94.,104.,99.),lin(114.,121.,112.),fbm(p*vec2(.05,.5)));
-          vec3 water=mix(lin(123.,134.,137.),lin(111.,119.,121.),smoothstep(10.,45.,below));
-          water*=1.+(fbm(p*vec2(.025,.7))-.5)*.16;
-          vec3 land=mix(marsh,water,smoothstep(6.,8.5,below+(n(vec2(p.x*.05,1.))-.5)*3.));
-          land=mix(land,lin(94.,94.,82.),smoothstep(46.,66.,below+fbm(p*.07)*12.));
-          c=mix(c,land,smoothstep(-.6,.6,below+ragged));
-        }
-        gl_FragColor=vec4(c,1.);
-      }`,
-    }),
-  )
-  sky.frustumCulled = false
-  behind.add(sky)
-  // Small things on the far shore.
-  const far = new T.Scene()
-  const thing = (hex, x0, y0, x1, y1) => {
-    const d = 100,
-      p = at((x0 + x1) / 2, (y0 + y1) / 2, d)
-    slab(far, flat(hex), ((x1 - x0) / f) * d, ((y1 - y0) / f) * d, 0.01, p.x, p.y, p.z)
-  }
-  thing(0xc9cccb, 166.2, 229, 167.2, 258)
-  for (const [x, top, w] of [
-    [289, 237, 4],
-    [296, 241, 3],
-    [338, 238, 4.5],
-    [350, 245, 8],
-    [362, 246, 11],
-    [374, 228, 2.4],
-    [378, 242, 5],
-  ])
-    thing(0xc3c6c4, x, top, x + w, row + 1)
-  for (let i = 0; i < 24; i++) {
-    const x = 285 + r() * 110
-    thing(r() < 0.5 ? 0x9da19e : 0x727a7a, x, row - 1 - r() * 2.5, x + 2 + r() * 7, row + 1)
-  }
-  for (let i = 0; i < 9; i++)
-    thing(0x8f918c, 317 + i * 1.6, row - 9 + Math.abs(i - 4) * 2, 320 + i * 1.6, row + 1)
-  // A crane right of the bare tower.
-  for (let i = 0; i < 12; i++) thing(0x525c62, 441 + i * 0.6, 248 - i * 1.6, 442.3 + i * 0.6, 250 - i * 1.6)
-
-  scene.add(new T.HemisphereLight(0xb6cbe4, 0x342f29, 0.78))
-  const sun = new T.DirectionalLight(0xfff0dc, 2.7)
-  sun.position.set(-6, 7.5, 3.5)
-  scene.add(sun)
-  const people = []
-  const mix = {
-    pale: 0.11,
-    mid: 0.22,
-    dim: 0.45,
-    pales: [0xf4f4ee, 0xe6e6e0, 0xc6c9cc, 0x9fb7da, 0xcfc4b0],
-    mids: [
-      0x2a3550, 0x55595f, 0x777b80, 0x9a9c9e, 0x444b3a, 0x4f2a2c, 0x5c5040, 0x34435e, 0x55595f, 0x777b80,
-      0x3a3e44, 0x444b3a, 0x2a3550, 0x26282c, 0x6d6656, 0x8a8c88, 0x2f5fb0, 0x9a3428,
-    ],
-    cap: 0.6,
-    hood: 0.14,
-    vest: 0.006,
-    long: 0.2,
-    bald: 0.015,
-    styles: { mid: 0.12, long: 0.07, curly: 0.07, tail: 0.07 },
-    caps: [0x0c0c0e, 0x0c0c0e, 0x0c0c0e, 0x14203a, 0x17181b, 0x1c2018, 0xc9c9c4, 0x77797c, 0x2a2c30],
-  }
-  const acts = [0.53, 0, 0.02, 0.06, 0, 0.1, 0.12, 0.05, 0.12]
-  let line = 0
-  // Loose knots of people with water showing between them, more of it far off and to the right.
-  const knot = (x, d) => {
-    const s = Math.sin(Math.floor(x / 1.5 + d * 0.13) * 12.9898 + Math.floor(d / 2.6) * 78.233) * 43758.5453
-    return s - Math.floor(s)
-  }
-  for (let d = 9.2; d < 44; d += 0.58 + d * 0.028, line++) {
-    const half = (d * 340) / f + 0.6
-    for (let x = -half + (line % 2) * 0.3; x < half; x += 0.68 + 0.009 * d) {
-      // The back of the crowd is ragged.
-      if (r() < 0.07 + smooth(30, 44, d) * 0.45) continue
-      if (d > 14 && knot(x, d) < (x > 0 ? 0.15 : 0.05)) continue
-      const yaw = Math.PI + (r() < 0.24 ? (r() - 0.5) * 4.4 : (r() - 0.5) * 1.3)
-      const p = person(r, x + (r() - 0.5) * 0.6, -d - (r() - 0.5) * 0.8, yaw, mix, acts)
-      p.lod = d < 19 ? 'hi' : 'lo'
-      p.calm = 0.8
-      p.height *= 0.88 + 0.24 * r()
-      p.build *= 0.95 + 0.18 * r()
-      p.hoodie = p.long && !p.hood && p.phase % 1 < 0.6
-      // The ground rises a little towards the water.
-      p.y = 0.3 * smooth(16, 44, d)
-      // In the row the frame cuts all face the pad, and many hold a phone up or their heads.
-      if (d < 11.5) {
-        p.yaw = Math.PI + p.turn
-        const u = p.phase % 1
-        if (u < 0.24) p.act = u < 0.08 ? 6 : 5
-      }
-      // A few stand on something higher, or are just tall: the top edge is uneven.
-      if (r() < 0.055 && d > 18) p.y += 0.2 + 0.3 * r()
-      people.push(p)
-    }
-  }
-  const light = {
-    shade: { value: new T.Vector3(-0.6, 1.7, 0.35) },
-    top: {
-      cloth: new T.Vector3(0.7, 0.74, 0.8),
-      skin: new T.Vector3(0.55, 0.5, 0.45),
-      head: new T.Vector3(0.3, 0.27, 0.24),
-    },
-    rim: new T.Vector3(0.3, 0.27, 0.23),
-  }
-  const move = crowdOf(scene, geo, materials(light), people, { shadows: false, trail: false, lean: true })
-  return {
-    ...s,
-    behind,
-    far,
-    look: {
-      exposure: 1.42,
-      lift: 0.002,
-      black: 0,
-      gamma: 1.05,
-      sat: 0.86,
-      blur: 0.7,
-      grain: 0.006,
-      contact: 0.25,
-      wide: 5,
-      bloom: 0.016,
-    },
-    update(v) {
-      move(v)
-      s.view(0.5 * Math.sin(v * 0.9) + 0.2 * Math.sin(v * 3.1), 0.35 * Math.sin(v * 1.4 + 1))
-    },
-  }
-}
-
 const ROOM = {
   exposure: 1,
   lift: 0,
@@ -2807,6 +2637,10 @@ const patches = video.replace(
   c=mix(c,sum/all,.07);`,
 )
 
+// When the hall is seen, and the control room.
+const HALLS = shots.filter((s) => s.crowd === 'hall').map((s) => s.from),
+  LAST = shots.findLast((s) => s.parts).from
+
 export function crowd(renderer) {
   const target = new T.WebGLRenderTarget(960, 540, {
     type: T.HalfFloatType,
@@ -2845,53 +2679,34 @@ export function crowd(renderer) {
       }),
   )
   const quad = new FullScreenQuad(plain)
-  const builders = { hall, shore, room },
+  const builders = { hall, room },
     built = {}
   const geo = {}
   const get = (name) => {
     for (const level of LEVELS) geo[level] ??= parts(level)
     if (!built[name]) {
       const set = (built[name] = builders[name](geo))
-      for (const scene of [set.scene, set.far]) if (scene) bake(scene)
+      bake(set.scene)
     }
     return built[name]
   }
-  // Shows nothing of the programme's scene but the towers, the ship and their light, for one call.
-  function onlyTowers({ scene, keep, show }, call) {
-    const hidden = scene.children.filter((o) => o.visible && !keep.includes(o)),
-      shown = show.map((o) => o.visible),
-      fog = scene.fog.density
-    for (const o of hidden) o.visible = false
-    for (const o of show) o.visible = true
-    scene.fog.density = 0.00022
-    call()
-    scene.fog.density = fog
-    for (const o of hidden) o.visible = true
-    show.forEach((o, i) => (o.visible = shown[i]))
-  }
-  // Draws one picture to the canvas. `game` is the programme's scene, for the towers on the shore.
-  function draw(name, v, game) {
+  // Draws one picture to the canvas. `full` is the whole screen, which asks for more points than half of it.
+  function draw(name, v, full = false) {
     const set = get(name)
     set.update(v)
+    const wide = full && !lean ? 1600 : 960
+    if (name === 'hall' && full) seen = true
+    if (target.width !== wide) target.setSize(wide, (wide * 9) / 16)
     const { autoClear, shadowMap } = renderer,
       update = shadowMap.autoUpdate
     renderer.autoClear = false
     shadowMap.autoUpdate = true
     renderer.setRenderTarget(target)
     renderer.clear()
-    if (set.behind) {
-      renderer.render(set.behind, set.cam)
-      renderer.render(set.far, set.cam)
-      if (game) {
-        shadowMap.autoUpdate = false
-        onlyTowers(game, () => renderer.render(game.scene, game.cam))
-        shadowMap.autoUpdate = true
-      }
-      renderer.clearDepth()
-    }
     renderer.render(set.scene, set.cam)
     uniforms.contact.value = uniforms.outline.value = 0
     for (const [k, x] of Object.entries(set.look)) uniforms[k].value = x
+    if (full) uniforms.blur.value *= 0.62
     uniforms.frame.value = Math.floor(v * 30 + 0.01) % 997
     uniforms.soften.value = name === 'hall' ? 0.3 : 0
     uniforms.nf.value.set(set.cam.near, set.cam.far)
@@ -2907,13 +2722,22 @@ export function crowd(renderer) {
     Array.from({ length: Math.ceil(list.length / size) }, (_, i) => () => {
       work(list.slice(i * size, (i + 1) * size))
     })
+  // The control room waits until its split screen is a minute off.
+  function soon(v) {
+    if (v < LAST - 60) return [soon]
+  }
   const steps = [
     ...LEVELS.map((level) => () => (geo[level] ??= parts(level))),
-    ...[hallRoom, atrium, desks].flatMap((make) => [
-      ...Array.from({ length: 8 }, () => () => paintOn(make)),
-      () => renderer.initTexture(painting(make)),
-    ]),
-    ...Object.keys(builders).flatMap((name) => [
+    // In the order they are seen.
+    ...['hall', 'room'].flatMap((name) => [
+      ...(name === 'hall' ? [hallRoom] : [soon, atrium, desks]).flatMap((make) =>
+        make === soon
+          ? [soon]
+          : [
+              ...Array.from({ length: 8 }, () => () => paintOn(make)),
+              () => renderer.initTexture(painting(make)),
+            ],
+      ),
       () => get(name),
       // The hall's models arrive by themselves; what follows needs them. Not for ever: the other
       // pictures must be ready too.
@@ -2973,18 +2797,9 @@ export function crowd(renderer) {
           for (const o of all) o.layers.mask = 1
         })
       },
-      // Drawn to the canvas, which the programme paints over in the same frame. The programme's camera
-      // looks elsewhere now, so nothing of the towers is culled: their shaders must compile here.
-      (game) => {
-        // The hall's figures have all been drawn by now; only its own finishing shader is left.
-        if (name === 'hall') return readyFinish()
-        if (name !== 'shore') return draw(name, 589.57)
-        const culled = []
-        for (const o of [...game.keep, ...game.show]) o.traverse((c) => c.frustumCulled && culled.push(c))
-        for (const o of culled) o.frustumCulled = false
-        draw(name, 589.57, game)
-        for (const o of culled) o.frustumCulled = true
-      },
+      // Drawn to the canvas, which the programme paints over in the same frame. The hall's figures have
+      // all been drawn by now; only its own finishing shader is left.
+      () => (name === 'hall' ? readyFinish() : draw(name, 589.57)),
     ]),
   ]
   // Built beside the main thread, then run once over a single point of the canvas.
@@ -3014,20 +2829,22 @@ export function crowd(renderer) {
   // with a few more of its people each time. Drawing it only now and then does not help.
   const TURNS = 120
   let turn = 0,
-    all = null
+    all = null,
+    seen = false
   const rehearse = () => {
     turn++
     if (!all) get('hall').scene.traverse((o) => o.isMesh && (all ??= []).push(o))
     all.forEach((o, k) => (o.layers.mask = k < (all.length * turn) / TURNS ? 1 : 0))
-    draw('hall', 589.57)
+    draw('hall', 589.57, true)
+    seen = false
     for (const o of all) o.layers.mask = 1
   }
-  const warm = (game, v) => {
-    if (!steps.length && v > 585.4) return rehearse()
+  const warm = (v) => {
+    if (!seen && HALLS.some((at) => v > at - 4.2 && v < at) && get('hall').ready()) return rehearse()
     if (calls++ % 3) return
     // A step may turn out to be several.
     if (steps.length) {
-      const more = steps.shift()(game)
+      const more = steps.shift()(v)
       if (typeof more?.[0] === 'function') steps.unshift(...more)
     }
   }

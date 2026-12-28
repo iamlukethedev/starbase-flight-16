@@ -168,13 +168,18 @@ export function init(canvas, ready) {
   const oldPad = group(ground, 242, 0, -257)
   oldPad.rotation.y = 0.5
   const armOne = tower(oldPad, m)
-  armOne(sample(66))
   pad(oldPad, m)
   for (let i = 0; i < 8; i++) {
     cyl(oldPad, m.white, 36 + (i % 4) * 8, 8, 24 + Math.floor(i / 4) * 9, 3.8, 16, 3.8, 16)
   }
   const booster = vehicle(scene, m),
+    // While the ship comes home, the booster it left hangs in the other tower's arms.
+    parked = booster.p.clone(),
     ship = vehicle(scene, m, true)
+  parked.position.y = sample(95).alt
+  parked.visible = false
+  oldPad.add(parked)
+  armOne(sample(66))
   const art = hullArt(ship.hull),
     flank = hullView(ship.hull),
     fitted = aftView(ship.hull),
@@ -405,13 +410,6 @@ export function init(canvas, ready) {
       hemi.intensity *= 3
     }
   }
-  // What the shore picture takes from this scene.
-  const towers = () => ({
-    scene,
-    cam,
-    keep: [ground, ship.p, sun, sun.target, hemi, ...scene.children.filter((o) => o.isPointLight)],
-    show: [oldPad],
-  })
   let lastShot = -1,
     lastT = -8,
     lastView = -1,
@@ -426,12 +424,21 @@ export function init(canvas, ready) {
       resize()
     }
     // The modelled people of the crowd are fetched well before their shot.
-    if (s.cast && s.v > 540 && s.v < 589.57) people.fetchPeople()
-    // The crowd pictures are made ready just before their split screen.
-    if (s.cast && s.v > 560 && s.v < 589.57) people.warm(towers(), s.v)
+    if (s.cast) people.fetchPeople()
+    // The crowd pictures are made ready ahead of their shots, from the title screen on.
+    if ((menu && rehearsed) || (s.cast && !s.cast.crowd && !parts)) people.warm(menu ? 0 : s.v)
+    if (s.cast?.crowd) {
+      left = null
+      people.draw(s.cast.crowd, s.cast.time + s.v - s.cast.from, true)
+      lastShot = -1
+      return s
+    }
     if (!parts) {
       left = null
-      return paint(game, menu, view, clock, s)
+      // Another moment's paint, moving on at its own slow pace.
+      const { dress, from } = s.cast ?? {}
+      paint(game, menu, view, clock, dress ? { ...s, real: s.v, v: dress + (s.v - from) * 0.02 } : s)
+      return s
     }
     pen.fillStyle = '#000'
     pen.fillRect(0, 0, panels.width, panels.height)
@@ -441,20 +448,16 @@ export function init(canvas, ready) {
     parts.forEach((part, i) => {
       if (part.id === 'far') {
         // The coast on the right is a painting of its own. The scene, which stands still by now, is
-        // only drawn as each left picture comes up: the shore's towers wear the shadows it leaves.
+        // only drawn as each left picture comes up.
         if (left !== (left = picture(s.v)))
           paint(game, menu, view, clock, { ...s, cast: part, index: 101 + s.index * 2 })
         return coastal(pen, s.v, i * pw, (panels.height - ph) / 2, pw, ph)
       }
       const shown = part.crowd && picture(s.v)
-      // The shore picture still poses the site and camera, for its real towers.
-      const index = 100 + s.index * 2 + i
-      if (!shown || shown === 'shore')
-        paint(game, menu, view, clock, { ...s, cast: part, index, pose: !!shown })
       if (shown) {
-        people.draw(shown, s.v, shown === 'shore' && towers())
+        people.draw(shown, s.v)
         lastShot = -1
-      }
+      } else paint(game, menu, view, clock, { ...s, cast: part, index: 100 + s.index * 2 + i })
       pen.drawImage(canvas, i * pw, (panels.height - ph) / 2, pw, ph)
     })
     return s
@@ -501,6 +504,12 @@ export function init(canvas, ready) {
     sun.color.copy(warm).lerp(white, Math.max(noon * 0.7, space))
     sun.castShadow = true
     oldPad.visible = alt < 4800 && !s.cast
+    // (The programme's cameras found that tower empty by then.)
+    const holding = !!s.ship && !s.cast
+    if (parked.visible !== holding) {
+      parked.visible = holding
+      armOne(sample(holding ? 95 : 66))
+    }
     classic.visible = !s.cast
     site.group.visible = !!s.cast && alt < 9000
     if (s.cast) site.update(s)
@@ -545,10 +554,8 @@ export function init(canvas, ready) {
     glint.visible = s.cast?.keys === 'fallTele'
     const long = !!s.ship && s.cast?.keys === 'shipTele',
       away = s.cast && s.v < 572.12 ? smooth(553.4, 556, s.v) : 0
-    // From far below the bells only show once they light; a plain lid closes the skirt until then.
-    const small = s.cast?.id === 'flip' && s.v < 552.2
-    ship.foot.visible = !long && !small
-    gleams.forEach((o, i) => (o.visible = long || (small && i === 0)))
+    ship.foot.visible = !long
+    gleams.forEach((o) => (o.visible = long))
     booster.cap.visible = !s.cast
     ship.pins.visible = !s.cast
     const sep = smooth(37, 44, t)
@@ -795,8 +802,6 @@ export function init(canvas, ready) {
     descent(s, cam, booster)
     distant(s, booster, ship)
     heaped(s)
-    // Only the pose is wanted: the shore picture draws these towers itself.
-    if (s.pose) return s
     terrain.position.y = plants.position.y = -high
     terrain.visible =
       alt < 17000 && !bare && !painted && !ringed && !opening && !staged?.covered && !overlooked

@@ -453,6 +453,7 @@ export function longLens() {
     view: { value: new T.Vector2(1, 1) },
     // Which daylight look the skin wears: none, after the flip, or at the tower.
     look: { value: 0 },
+    down: { value: 0 },
   }
   const ready = [later(() => (u.sheet.value = sheet())), later(() => (u.steel.value = steel()))]
   return {
@@ -469,6 +470,7 @@ export function longLens() {
       // (In the flip's shot: how pale the distance still leaves the ship.)
       u.glint.value = far ? smooth(519, 527, s.v) : smooth(551, 540, s.v)
       u.flare.value = far ? smooth(531, 536.5, s.v) : 0
+      u.down.value = far ? smooth(500, 512, s.v) : 0
       u.lined.value = smooth(512, 510.6, s.v)
       u.came.value = lerp(100, 61, smooth(512.2, 517, s.v))
       shared.set(s)
@@ -482,7 +484,7 @@ export function longLens() {
     // Paints over whatever the material had worked out.
     body: `if(chill<-1.5)gl_FragColor=vec4(longSkin(vHull),1.);else if(look>.5)gl_FragColor=vec4(daySkin(vHull),1.);`,
     head: `${develop}
-uniform sampler2D sheet,steel;uniform float glint,flare,lined,came;uniform vec4 air;uniform vec2 turned,view;uniform float look;uniform vec3 heaven[9];
+uniform sampler2D sheet,steel;uniform float glint,flare,lined,came;uniform vec4 air;uniform vec2 turned,view;uniform float look,down;uniform vec3 heaven[9];
 vec3 skyBehind(){
  vec2 uv=gl_FragCoord.xy/view;uv.x=(uv.x-.5)*min(1.,view.x/view.y*.5625)+.5;uv.y=1.-uv.y;
  vec2 g=clamp((uv*vec2(1280.,720.)-30.)/vec2(1220.,540.),0.,1.)*2.;
@@ -539,6 +541,9 @@ vec3 longSkin(vec3 at){
  if(a>0.){strip=edge*lined;shiny=1.;metal=vec3(.60,.61,.67)*(.60+.50*nick)*mix(1.,1.12,air.x);}
  else strip*=smoothstep(0.,3.,off-came);
  c=mix(c,metal,strip);
+ // The sun stands to one side of the belly, stronger the lower she comes.
+ c=mix(c,(c-.23)*1.35+.235+vec3(.17,.155,.12)*smoothstep(-.35,.8,-side)-vec3(.05,.045,.03)*smoothstep(.1,.9,side),down*(1.-strip));
+ c*=mix(vec3(1.),vec3(.84,.97,.98),down*(1.-strip));
  float haze=mix(air.x,air.y,smoothstep(2.,44.,d))*mix(1.,air.z,strip*shiny);
  // The outline is never sharper than the air allows.
  haze=max(haze,smoothstep(.975,1.,abs(side))*.35*(1.-strip*shiny*.8));
@@ -561,7 +566,7 @@ vec3 daySkin(vec3 at){
  c*=mix(1.,tower?.80:1.08,smoothstep(12.,3.,d));
  if(!tower)c=mix(c,vec3(.60,.64,.68),.6*smoothstep(7.,3.,d));
  c=mix(c,vec3(.10,.12,.145),smoothstep(51.6,52.2,d));
- if(!tower)c=mix(mix(vec3(.178,.275,.405),vec3(.228,.342,.498),glint)*(.96+.08*n),c,turned.y);
+ if(!tower)c=mix(mix(vec3(.178,.275,.405),vec3(.228,.342,.498),glint)*(.96+.08*n),c,max(turned.y,.55));
  return develop(c,uv);
 }
 vec3 longFlat(vec3 c,float k){return mix(develop(c,vec2(.5)),skyBehind(),k);}

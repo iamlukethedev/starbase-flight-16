@@ -410,7 +410,7 @@ export function finaleTower(root, m) {
       qd.visible = shown && !s.ship
       reach.visible = shown && !!s.ship
       plated.visible = s.cast.id === 'flats'
-      const open = armsAt(s.v),
+      const open = armsAt(s.real ?? s.v),
         caught = s.v > 406.6 && s.v < 458.5 ? 0.25 : 0,
         pad = s.v < 60
       // The hook is stowed out of sight while the arms ride high at the pad.
