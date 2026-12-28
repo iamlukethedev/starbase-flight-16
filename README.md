@@ -12,8 +12,8 @@ An independent 3D interpretation of the December 21–22, 2026 Starship mission.
 
 - Steer with WASD, the arrow keys or the touch joystick. A and D move the marker left and right. W and S move it up and down.
 - Adjust thrust with Shift and Ctrl, + and −, or the on-screen thrust buttons. On approach, watch distance to the arms and vertical speed. Release trim before the pins reach the arms. Sustained extra thrust can make you miss the window. Reducing thrust can cause a hard landing.
-- Center the marker on approach. A catch requires the pins to descend to the raised supports within 2 m of center at 2.4 m/s or slower, with at most 2.5° of tilt. Release the controls gently. If you miss, retry the approach from the result screen.
-- Assisted guidance corrects drift automatically. Pick Precision in Settings for manual crosswind correction during landing. Both modes guide the gravity turn, engine sequence and orbital route. The arms close based on the distance to the pins.
+- Center the marker on approach. A catch requires the pins to descend to the raised supports inside the green circle: within 0.8 m of center at 2.2 m/s or slower, with at most 2.4° of tilt. The orange arrow on the dial shows where the wind pushes, and gusts change on every try. Steer early with short taps. If you miss, the vehicle falls and explodes, and you can retry the approach from the result screen.
+- Settings has three landings. Pilot, the default, leaves the steering to you. Assisted corrects drift automatically and allows 2 m. Expert has stronger gusts and allows 0.5 m at 1.9 m/s. All of them guide the gravity turn, engine sequence and orbital route. The arms close based on the distance to the pins.
 - Drag the view and scroll or pinch to zoom. Double-click to reset. Press C to cycle between tracking, side, low angle and onboard cameras. Space or Escape pauses the game. Sound is on from the first tap; M mutes it. F toggles fullscreen where available.
 
 ## Run and verify

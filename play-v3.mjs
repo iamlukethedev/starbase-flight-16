@@ -38,7 +38,7 @@ try {
     await press('#close')
     await press('#audio')
     await press('#config')
-    await page.selectOption('#assist', { label: 'Precision' })
+    await page.selectOption('#assist', { label: 'Pilot' })
     await press('dialog .primary')
     await press('[data-start="171"]')
     await press('#launch')

@@ -133,14 +133,87 @@ export const approachX = (s) => {
   )
   return lerp(x, target(v, s.t).x, smooth(v.start - 4, v.start, s.t))
 }
+// How much of a landing the pilot flies. `hold` is guidance pulling the vehicle back to the middle, `climb`
+// and `sink` how firmly it keeps the descent; `push` the sideways force of a full stick (m/s²) and `lean` how
+// far the hull tips with it; `wind` the steady wind and `gust` its bursts (m/s). The pins
+// must arrive within `reach` metres of the middle, slower than `speed` and nearer upright than `angle`.
+export const levels = {
+  assisted: {
+    push: 3.9,
+    lean: 0.13,
+    hold: 0.86,
+    climb: 0.96,
+    sink: 1.72,
+    wind: 2,
+    gust: 0,
+    reach: 2,
+    speed: 2.4,
+    angle: 2.5,
+  },
+  pilot: {
+    push: 2.9,
+    lean: 0.045,
+    hold: 0,
+    climb: 0.5,
+    sink: 1.4,
+    wind: 24,
+    gust: 44,
+    reach: 0.8,
+    speed: 2.2,
+    angle: 2.4,
+  },
+  expert: {
+    push: 3,
+    lean: 0.045,
+    hold: 0,
+    climb: 0.34,
+    sink: 1.26,
+    wind: 28,
+    gust: 52,
+    reach: 0.5,
+    speed: 1.9,
+    angle: 2,
+  },
+}
+const random = (seed, n) => {
+  const x = Math.sin(seed * 127.1 + n * 311.7) * 43758.5453
+  return x - Math.floor(x)
+}
 export class Pilot {
-  constructor(start = -8, manual = false) {
+  // Every `seed` has weather of its own, so no two landings are alike.
+  constructor(start = -8, level = 'assisted', seed = 1) {
     this.t = start
-    this.manual = manual
+    this.level = level
+    this.seed = seed
+    this.crash = null
+    this.over = false
     this.catches = []
     this.failed = false
     this.done = false
     this.resetBody()
+  }
+  get skill() {
+    return levels[this.level]
+  }
+  // The wind over the pad: a steady part that wavers, and a few bursts from any side.
+  windAt(t) {
+    const { wind, gust } = this.skill,
+      leg = t > 100 ? 1 : 0,
+      seed = this.seed + leg * 7.3,
+      from = random(seed, 1) * 2 * Math.PI + 0.35 * Math.sin(t * 0.4 + seed),
+      steady = wind * (0.8 + 0.3 * Math.sin(t * 0.81 + seed))
+    let x = steady * Math.cos(from),
+      z = steady * Math.sin(from)
+    for (let i = 0; gust && i < 6; i++) {
+      // The last one is over two seconds before the arms, in time to be answered.
+      const at = (leg ? 172 : 72) + i * 3.4 + 2 * random(seed, 10 + i),
+        w = 0.5 + 0.35 * random(seed, 20 + i),
+        way = random(seed, 30 + i) * 2 * Math.PI,
+        force = gust * (0.65 + 0.35 * random(seed, 40 + i)) * Math.exp(-(((t - at) / w) ** 2))
+      x += force * Math.cos(way)
+      z += force * Math.sin(way)
+    }
+    return { x, z }
   }
   resetBody() {
     this.x = this.z = this.vx = this.vz = this.dy = this.vy = this.bank = this.pitch = this.trim = 0
@@ -182,17 +255,31 @@ export class Pilot {
       s.trackX = c.x - target(b.vehicle, this.t).x
       s.trackZ = c.z
       s.abort = smooth(2.1, 3.7, Math.hypot(s.trackX, s.trackZ))
+      s.wind = this.windAt(this.t)
     } else {
       if (this.failed) {
         s.armGap = c.gap
-        s.abort = smooth(2.1, 3.7, Math.hypot(c.x - target(b.vehicle, this.t).x, c.z))
+        // They swing clear of what they cannot hold.
+        s.abort = Math.max(
+          smooth(2.1, 3.7, Math.hypot(c.x - target(b.vehicle, this.t).x, c.z)),
+          smooth(0, 0.6, this.crash.t),
+        )
+        s.crash = this.crash
       }
       s.engines = 0
       s.speed = 0
       s.throttle = 0
       s.vertical = 0
       s.phase = this.failed ? 'Missed catch' : s.ship ? 'Ship caught' : 'Booster caught'
-      if (!this.failed) {
+      if (this.failed) {
+        const f = this.crash
+        s.alt = f.y
+        s.x = f.x
+        s.z = f.z
+        s.vertical = f.vy
+        if (f.boom === null) s.speed = 3.6 * Math.hypot(f.vx, f.vy, f.vz)
+        else s.phase = s.ship ? 'Ship lost' : 'Booster lost'
+      } else {
         const settle = smooth(0, 0.74, -s.remaining)
         s.alt = b.vehicle.capture + 0.25 * (1 - settle)
         s.x = b.x * (1 - settle)
@@ -202,6 +289,7 @@ export class Pilot {
     return s
   }
   step(dt, input) {
+    if (this.failed) this.fall(dt)
     if (this.failed || this.done || dt <= 0) return
     const prev = this.t
     this.t = Math.min(this.t + dt, 199)
@@ -229,7 +317,14 @@ export class Pilot {
       const body = this.body
       const elapsed = Math.min(dt, this.t - (v.start || 0))
       if (elapsed > 0)
-        body.advance(elapsed, this.t, s.engines || (s.ship ? 1 : 3), i, this.manual && !body.launch)
+        body.advance(
+          elapsed,
+          this.t,
+          s.engines || (s.ship ? 1 : 3),
+          i,
+          body.launch ? levels.assisted : this.skill,
+          this.windAt(this.t),
+        )
       const ref = target(v, this.t)
       this.x = body.x - ref.x
       this.z = body.z
@@ -249,11 +344,11 @@ export class Pilot {
               ? 'Propellant depleted'
               : p.gap > 0.25
                 ? 'Capture window expired'
-                : error > 2
+                : error > this.skill.reach
                   ? 'Pins outside arms'
-                  : p.angle > 2.5
+                  : p.angle > this.skill.angle
                     ? 'Excess tilt'
-                    : p.speed > 2.4
+                    : p.speed > this.skill.speed
                       ? 'Hard contact'
                       : ''
           this.failed = !!cause
@@ -273,32 +368,78 @@ export class Pilot {
             ),
           }
           this.catches.push(this.latched)
+          if (cause) this.drop()
         }
       }
       return
     }
     this.body = null
     // During the accelerated coast, fly relative to the compressed mission path.
-    const manual = this.manual && s.landing
+    const manual = !this.skill.hold && s.landing
     const density = Math.exp(-s.alt / 8500)
     const pressure = Math.min(1, density * (s.speed / 1160) ** 2)
     const authority = (s.engines ? 4.8 : 0.16) + pressure * 2.25
-    const wind = (manual ? 0.72 : 0.16) * density
+    // Up here the wind only nudges; close to the pad it acts on the whole hull.
+    const air = s.landing ? this.windAt(this.t) : { x: 0, z: 0 }
+    air.x *= 0.028 * density
+    air.z *= 0.028 * density
     this.bank += (i.x - this.bank) * (1 - Math.exp(-dt * 3.8))
     this.pitch += (i.z - this.pitch) * (1 - Math.exp(-dt * 3.8))
     this.trim += ((s.engines ? i.burn : 0) - this.trim) * (1 - Math.exp(-dt * 4))
-    this.vx +=
-      (this.bank * authority +
-        wind * (0.45 + Math.sin(s.t * 0.77)) -
-        this.x * (manual ? 0 : 0.65) -
-        this.vx * 1.66) *
-      dt
-    this.vz +=
-      (this.pitch * authority + wind * Math.cos(s.t * 0.83) - this.z * (manual ? 0 : 0.65) - this.vz * 1.66) *
-      dt
+    this.vx += (this.bank * authority + air.x - this.x * (manual ? 0 : 0.65) - this.vx * 1.66) * dt
+    this.vz += (this.pitch * authority + air.z - this.z * (manual ? 0 : 0.65) - this.vz * 1.66) * dt
     this.vy += (this.trim * 5 - this.dy * 0.95 - this.vy * 1.68) * dt
     this.x += this.vx * dt
     this.z += this.vz * dt
     this.dy += this.vy * dt
+  }
+  // A vehicle the arms did not take: its engines stop, it topples away from the tower and falls.
+  drop() {
+    const b = this.body,
+      away = Math.atan2(b.z * 0.5, Math.min(-2.5, b.x - 1))
+    this.crash = {
+      t: 0,
+      boom: null,
+      ship: b.vehicle === properties.ship,
+      height: b.vehicle.height,
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      vx: b.vx,
+      vy: b.vy,
+      vz: b.vz,
+      // Lean of the hull's axis towards +x and +z (radians).
+      lean: [b.roll, b.pitch],
+      turn: [b.rollRate, b.pitchRate],
+      away: [Math.cos(away), Math.sin(away)],
+    }
+  }
+  // How long the wreck burns before the result is shown.
+  static AFTER = 6.5
+  fall(dt) {
+    const f = this.crash
+    if (this.over || !(dt > 0)) return
+    f.t += dt
+    if (f.boom !== null) {
+      this.over = f.t > f.boom + Pilot.AFTER
+      return
+    }
+    f.vy -= 9.80665 * dt
+    f.vx += f.away[0] * 0.8 * dt
+    f.vz += f.away[1] * 0.8 * dt
+    f.x += f.vx * dt
+    f.y += f.vy * dt
+    f.z += f.vz * dt
+    for (const k of [0, 1]) {
+      f.turn[k] += (f.away[k] * (f.ship ? 0.1 : 0.2) + f.lean[k] * 0.45) * dt
+      f.lean[k] += f.turn[k] * dt
+    }
+    // It strikes the launch mount, or the ground beside it.
+    const deck = Math.hypot(f.x, f.z) < 12 ? 18 : 1
+    const low = f.y - 4.5 * Math.sin(Math.hypot(...f.lean))
+    if (low <= deck) {
+      f.y += deck - low
+      f.boom = f.t
+    }
   }
 }

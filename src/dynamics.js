@@ -90,7 +90,8 @@ export class Body {
     this.rollRate = this.pitchRate = 0
     this.trim = pilot.trim
   }
-  advance(dt, t, n, input, manual) {
+  // `skill` is one of the levels in mission.js, `wind` the air's own speed over the pad.
+  advance(dt, t, n, input, skill, wind) {
     const v = this.vehicle
     const path = target(v, t - dt)
     const mass = v.dry + this.fuel
@@ -98,19 +99,15 @@ export class Body {
       rho = air(this.y)
     const dx = this.x - path.x,
       dvx = this.vx - path.vx
-    const lateralHold = manual ? 0 : 0.86
+    const lateralHold = skill.hold
     const thrustLimit = v.motor * n
     // Fin and engine control loops. Damping arrests rotation after release.
     const response = 1 - Math.exp(-dt / 0.17)
     this.trim += (input.burn - this.trim) * response
-    const wind = manual ? 1.42 : 0.13
-    const wx = wind * (13 + 10 * Math.sin(t * 0.81))
-    const wz = wind * (-8 + 12 * Math.cos(0.67 * t))
     const scale = this.launch ? clamp((t - 0.5) / 5, 0, 1) : 1
-    const ax = path.ax + input.x * 3.9 * scale - lateralHold * dx - 1.46 * dvx
-    const az = input.z * 3.9 * scale - lateralHold * this.z - 1.46 * this.vz
-    const decay = manual ? 0.34 : 0.96
-    const ay = path.ay + g - (this.y - path.y) * decay - (this.vy - path.vy) * (manual ? 1.26 : 1.72)
+    const ax = path.ax + input.x * skill.push * scale - lateralHold * dx - 1.46 * dvx
+    const az = input.z * skill.push * scale - lateralHold * this.z - 1.46 * this.vz
+    const ay = path.ay + g - (this.y - path.y) * skill.climb - (this.vy - path.vy) * skill.sink
     const dragY = drag(this.vy, rho, v.cdA)
     const vertical = Math.max(0, ay - dragY / mass)
     const tx = clamp(Math.atan2(ax, Math.max(6, vertical)), -0.27, 0.27)
@@ -118,7 +115,8 @@ export class Body {
     // Attitude lags thrust vectoring. Saturate angular acceleration and gimbal travel.
     const inertia = (mass * v.height * v.height) / 12
     const limit = (thrustLimit * v.height * 0.051) / inertia
-    const attitude = this.launch ? 0.39 : 0.117
+    // The tall booster leans less, so its pins swing no farther than the ship's.
+    const attitude = this.launch ? 0.39 : (skill.lean * 40) / v.lug
     this.rollRate += dt * clamp((tx * attitude - this.roll) * 23 - 8.2 * this.rollRate, -limit, limit)
     this.pitchRate += dt * clamp((tz * attitude - this.pitch) * 23 - 8.2 * this.pitchRate, -limit, limit)
     this.roll += dt * this.rollRate
@@ -133,8 +131,8 @@ export class Body {
     const thrust = Math.min(thrustLimit * this.throttle, (this.fuel * exhaustVelocity) / dt)
     this.fuel = Math.max(0, this.fuel - (thrust * dt) / exhaustVelocity)
     // Relative airspeed sets drag on each axis. No position clamps.
-    const fx = thrust * Math.sin(gx) * Math.cos(gz) + drag(this.vx - wx, rho, v.side)
-    const fz = thrust * Math.sin(gz) + drag(this.vz - wz, rho, v.side)
+    const fx = thrust * Math.sin(gx) * Math.cos(gz) + drag(this.vx - wind.x, rho, v.side)
+    const fz = thrust * Math.sin(gz) + drag(this.vz - wind.z, rho, v.side)
     const fy = thrust * up + dragY - mass * g
     this.vx += (fx * dt) / mass
     this.vz += (fz * dt) / mass

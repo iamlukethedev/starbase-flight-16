@@ -37,6 +37,41 @@ export class Soundscape {
     this.air = this.voice(860, 0)
     this.low = this.voice(56, 4)
   }
+  // The vehicle strikes the pad: a crack, a long falling boom, and steel coming down.
+  blast(now) {
+    const ctx = this.ctx,
+      out = ctx.createGain()
+    out.gain.value = 1.5
+    out.connect(this.master)
+    const thump = ctx.createOscillator(),
+      body = ctx.createGain()
+    thump.frequency.setValueAtTime(74, now)
+    thump.frequency.exponentialRampToValueAtTime(23, now + 1.6)
+    body.gain.setValueAtTime(0.0001, now)
+    body.gain.exponentialRampToValueAtTime(1.5, now + 0.02)
+    body.gain.exponentialRampToValueAtTime(0.0001, now + 2.8)
+    thump.connect(body).connect(out)
+    thump.start(now)
+    thump.stop(now + 3)
+    const noise = (from, to, sweep, level, at, length, q) => {
+      const v = this.voice(from, q, true)
+      v.level.setValueAtTime(0.0001, now)
+      v.level.setValueAtTime(0.0001, now + at)
+      v.level.exponentialRampToValueAtTime(level, now + at + 0.015)
+      v.level.exponentialRampToValueAtTime(level * 0.3, now + at + length * 0.5)
+      v.level.exponentialRampToValueAtTime(0.0001, now + at + length)
+      v.filter.setValueAtTime(from, now + at)
+      v.filter.exponentialRampToValueAtTime(to, now + at + sweep)
+      v.src.stop(now + at + length + 0.1)
+    }
+    noise(5200, 260, 0.5, 2.6, 0, 0.9, 0.4)
+    noise(620, 58, 2.6, 6.5, 0.01, 5.6, 0.7)
+    noise(240, 70, 3, 3.6, 0.35, 6, 1)
+    for (let i = 0; i < 16; i++) {
+      const at = 0.7 + 3.6 * Math.random()
+      noise(500 + 2600 * Math.random(), 300, 0.12, 0.5 / (0.5 + at * 0.5), at, 0.09 + 0.2 * Math.random(), 6)
+    }
+  }
   chime(f, duration) {
     const ctx = this.ctx,
       osc = ctx.createOscillator(),
@@ -69,6 +104,17 @@ export class Soundscape {
         this.chime(414, 0.55)
       }
     }
+    // Metal tears as the arms fail to hold it; the pad is heard a moment after it is seen.
+    if (s.crash && !this.falling && enabled) {
+      const tear = this.voice(1400, 5, false)
+      tear.level.setValueAtTime(1.6, now)
+      tear.level.exponentialRampToValueAtTime(0.001, now + 1.1)
+      tear.filter.exponentialRampToValueAtTime(180, now + 1)
+    }
+    const struck = !!s.crash && s.crash.boom !== null
+    if (struck && !this.struck && enabled) this.blast(now + 0.12)
+    this.falling = !!s.crash
+    this.struck = struck
     this.previousLanding = s.landing
     this.prev = s.t
   }

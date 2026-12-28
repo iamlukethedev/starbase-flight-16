@@ -414,6 +414,7 @@ export function init(canvas, ready) {
     lastT = -8,
     lastView = -1,
     lastMenu = false,
+    lastCrash = false,
     left = null
   function draw(game, menu, view, clock) {
     const s = game.telemetry(),
@@ -568,6 +569,19 @@ export function init(canvas, ready) {
     v.p.position.set(x, alt - high + (s.dynamic ? 0 : game.dy), game.z * (1 - lock))
     const controlled = game.bank * 0.11 * (1 - lock)
     v.p.rotation.set(game.pitch * 0.11 * (1 - lock), 0, ((-s.tilt * pi) / 180) * (1 - guide) - controlled)
+    const crash = s.crash,
+      burning = crash && crash.boom !== null ? crash.t - crash.boom : -1
+    if (crash) {
+      const lean = Math.hypot(...crash.lean) || 1e-6
+      v.p.position.z = crash.z
+      dir
+        .set(crash.lean[0], 0, crash.lean[1])
+        .multiplyScalar(Math.sin(lean) / lean)
+        .setY(Math.cos(lean))
+      v.p.quaternion.setFromUnitVectors(up, dir)
+      // The fire has closed round the hull by the time it is gone.
+      if (burning > 0.11) v.p.visible = false
+    }
     if (!s.ship) {
       dir.set(Math.sin((65 * pi) / 180), Math.cos((65 * pi) / 180), 0)
       ship.p.position
@@ -630,7 +644,17 @@ export function init(canvas, ready) {
     el = lerp(el, 0.035, approach)
     distance += approach * 9
     aim.x += approach * 10
-    const catchView = smooth(8, -3, s.end - t)
+    const retreat = crash ? smooth(0, 2.2, crash.t) : 0,
+      catchView = smooth(8, -3, s.end - t) * (1 - retreat)
+    // The camera stands back from a wreck.
+    if (crash) {
+      const back = smooth(0, 1.6, burning)
+      aim.x = lerp(aim.x, cam.aspect < 1 ? crash.x : crash.x * 0.6 + 6, smooth(0, 1, burning))
+      aim.z = lerp(aim.z, crash.z * 0.6, smooth(0, 1, burning))
+      aim.y = lerp(aim.y, 50, smooth(0, 1.2, burning))
+      distance += 95 * back + 40 * smooth(0, 1.5, crash.t)
+      el = lerp(el, 0.12, smooth(0, 1.6, crash.t))
+    }
     if (!menu && view.id === 0) {
       el += catchView * 0.31
       yaw -= catchView * 0.63
@@ -646,11 +670,11 @@ export function init(canvas, ready) {
     } else if (view.id === 1) {
       yaw = 0.11
       el = 0.05
-      distance = s.ship ? 92 : lerp(192, 125, sep)
+      distance = (s.ship ? 92 : lerp(192, 125, sep)) + 150 * retreat
     } else if (view.id === 2) {
       yaw = -0.51
-      el = -0.7
-      distance = s.ship ? 88 : 140
+      el = lerp(-0.7, -0.17, retreat)
+      distance = (s.ship ? 88 : 140) + 130 * retreat
     }
     if (w / h < 1)
       distance *=
@@ -670,9 +694,14 @@ export function init(canvas, ready) {
       )
     const shake =
       smooth(-2, 0.15, t) * smooth(10, 1, t) * 0.32 + smooth(12, 5, r) * smooth(-0.55, 1, r) * 0.044
+    if (burning >= 0) {
+      const jolt = 2.4 * Math.exp(-burning * 1.7)
+      aim.y += jolt * (Math.sin(61 * burning) + 0.5 * Math.sin(97 * burning + 1))
+      aim.x += jolt * 0.7 * Math.sin(53 * burning + 2)
+    }
     aim.y += shake * (Math.sin(47 * clock) + 0.4 * Math.sin(71 * clock + 1))
     aim.x += shake * Math.sin(39 * clock + 2)
-    if (view.id === 3 && !menu) {
+    if (view.id === 3 && !menu && !crash) {
       const stage = t < 37 ? ship : v
       let near = t < 37 ? 32 : s.ship ? 36 : 61
       const camX = -8 + view.yaw * 6,
@@ -790,6 +819,7 @@ export function init(canvas, ready) {
     uniforms.shadowOn.value = sun.shadow.map ? smooth(690, 420, alt) : 0
     air.update(scene, alt, beam, Math.abs(t - lastT) > 1)
     vol.uniforms.sun.value.copy(beam)
+    if (s.landing && !s.cast) updateEffects.warm(renderer, cam)
     updateEffects(s, clock, cam, game.trim)
     // That view paints the exhaust too, which the lens hardly sees by day.
     if (climbing) fire.visible = false
@@ -822,7 +852,7 @@ export function init(canvas, ready) {
         lastView !== view.id ||
         (lastT <= 100 && t > 100) ||
         t < lastT ||
-        (view.id === 3 && lastT < 37 && t >= 37),
+        (view.id === 3 && ((lastT < 37 && t >= 37) || !!crash !== lastCrash)),
       view.blur,
       s,
       high,
@@ -836,6 +866,7 @@ export function init(canvas, ready) {
     lastT = t
     lastShot = s.index ?? -1
     lastView = view.id
+    lastCrash = !!crash
     lastMenu = menu
     return s
   }

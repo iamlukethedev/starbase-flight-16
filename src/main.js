@@ -2,7 +2,7 @@ import './style.css'
 import { Soundscape } from './sound'
 const engineAudio = new Soundscape()
 import { init } from './world'
-import { Pilot, clamp, sample } from './mission'
+import { Pilot, clamp, levels } from './mission'
 import { Broadcast } from './broadcast'
 import { BroadcastSound, fetchCrowd, fetchRadio, prepareSound } from './broadcast-sound'
 import { Overlay, overlayState } from './overlay'
@@ -16,7 +16,7 @@ const muteIcon = () =>
   icon('M3 9h4l5-4v14l-5-4H3Z ' + (sound ? 'M16 9q3 3 0 6m3-9q6 6 0 12' : 'M16 10l5 5m0-5-5 5'))
 let blur = true,
   sound = true,
-  manual = false,
+  level = 'pilot',
   start = 'live',
   game = new Pilot(),
   view,
@@ -124,7 +124,7 @@ function go(t) {
       ? new Broadcast(0)
       : t?.v !== undefined
         ? new Broadcast(t.v)
-        : new Pilot(menu ? -8 : t, manual)
+        : new Pilot(menu ? -8 : t, level, Math.random() * 1000)
   document.body.classList.toggle('live', live())
   if (sound && !menu) listen()
   frame.hidden = !live()
@@ -175,7 +175,7 @@ function panel(title, html, buttons) {
   clear()
 }
 function close() {
-  if (game.failed || game.done) go()
+  if (game.over || game.done) go()
   else dialog.close()
 }
 $('close').onclick = close
@@ -187,14 +187,15 @@ const back = () => (menu ? dialog.close() : pause())
 const settings = () => {
   panel(
     'Settings',
-    '<label>Guidance<select id="assist"><option>Assisted</option><option>Precision</option></select></label><label>Motion blur<select id="blur"><option>Off</option><option>On</option></select></label><label>Sound<select id="sfx"><option>Off</option><option>On</option></select></label><p>Assisted guidance corrects drift. Precision puts you in charge of lateral alignment against a stronger crosswind. Both modes manage the main burn.</p><p><a href="/credits.txt" target="_blank" rel="noopener">Mission &amp; asset credits ↗</a></p>',
+    '<label>Landing<select id="assist"><option>Assisted</option><option>Pilot</option><option>Expert</option></select></label><label>Motion blur<select id="blur"><option>Off</option><option>On</option></select></label><label>Sound<select id="sfx"><option>Off</option><option>On</option></select></label><p>Assisted holds the center for you. Pilot leaves the steering to you, in gusts, with 0.8 m to spare. Expert has stronger gusts and 0.5 m.</p><p><a href="/credits.txt" target="_blank" rel="noopener">Mission &amp; asset credits ↗</a></p>',
     [['Done', back]],
   )
   $('blur').selectedIndex = +blur
   $('blur').onchange = (e) => (view.blur = blur = !!e.target.selectedIndex)
-  $('assist').selectedIndex = +manual
+  const names = Object.keys(levels)
+  $('assist').selectedIndex = names.indexOf(level)
   $('sfx').selectedIndex = +sound
-  $('assist').onchange = (e) => (game.manual = manual = !!e.target.selectedIndex)
+  $('assist').onchange = (e) => (game.level = level = names[e.target.selectedIndex])
   $('sfx').onchange = () => $('audio').click()
 }
 const help = () =>
@@ -210,7 +211,7 @@ const help = () =>
     ]
       .map(([a, b]) => '<label>' + a + '<b>' + b + '</b></label>')
       .join('') +
-      '<p>Keep the dot inside the green circle. The line shows drift. Release trim before contact. The pins must reach the arms within 2 m of center at 2.4 m/s or slower. On touchscreens, steer with the thumbstick, trim with + / − and pinch to zoom.</p>',
+      '<p>Keep the dot inside the green circle. The line on it shows drift; the orange arrow shows where the wind pushes. Steer with short taps, early, and let go before contact. Miss the arms, or arrive too fast, and the vehicle is lost. Settings has an easier and a harder landing. On touchscreens, steer with the thumbstick, trim with + / − and pinch to zoom.</p>',
     [['Got it', back]],
   )
 $('config').onclick = settings
@@ -362,12 +363,20 @@ function result() {
     )
     .join('')
   const msg = game.failed
-    ? c.cause +
+    ? (c.ship ? 'Starship' : 'Super Heavy') +
+      ' was lost. ' +
+      c.cause +
       ' · ' +
       c.velocity.toFixed(1) +
       ' m/s at ' +
       c.angle.toFixed(1) +
-      '° tilt. Aim within 2 m, below 2.4 m/s and under 2.5° tilt.'
+      '° tilt. Aim within ' +
+      game.skill.reach +
+      ' m, below ' +
+      game.skill.speed +
+      ' m/s and under ' +
+      game.skill.angle +
+      '° tilt.'
     : 'Recovery score &nbsp; ' +
       Math.round(game.catches.reduce((a, b) => a + b.score, 0) / game.catches.length) +
       ' / 100'
@@ -401,9 +410,22 @@ function hud(s) {
       z = s.trackZ ?? game.z
     const err = Math.hypot(x, z)
     const near = s.pins && s.pins.gap < 2.5
-    const good = err <= 2 && (!near || (s.pins.speed <= 2.4 && s.pins.angle <= 2.5))
+    const { reach, speed, angle } = game.skill ?? levels.assisted
+    const good = err <= reach && (!near || (s.pins.speed <= speed && s.pins.angle <= angle))
     const marker = $('scope').firstElementChild
-    marker.style.transform = 'translate(' + clamp(x * 8.5, -36, 36) + 'px,' + clamp(z * 8.5, -36, 36) + 'px)'
+    // The green circle is the arms' reach. Beyond it the scale closes up, so a far dot stays on the dial.
+    const far = err <= reach ? (17 * err) / reach : 17 + 27 * (1 - Math.exp((reach - err) / 3.2)),
+      k = err ? ((far / err) * $('scope').offsetWidth) / 116 : 0
+    marker.style.transform = 'translate(' + x * k + 'px,' + z * k + 'px)'
+    const push = Math.hypot(s.wind?.x ?? 0, s.wind?.z ?? 0),
+      arrow = $('scope').lastElementChild
+    arrow.hidden = push < 6
+    arrow.style.transform =
+      'rotate(' +
+      Math.atan2(s.wind?.z ?? 0, s.wind?.x ?? 0) +
+      'rad) scaleX(' +
+      clamp(push / 32, 0.35, 1.6) +
+      ')'
     marker.style.setProperty('--heading', Math.atan2(game.vz, game.vx) + 'rad')
     marker.style.setProperty('--drift', Math.min(30, Math.hypot(game.vx, game.vz) * 10) + 'px')
     set(
@@ -438,13 +460,15 @@ function hud(s) {
     .join('')
   if ($('instruments').innerHTML !== html) $('instruments').innerHTML = html
   const tip = game.failed
-    ? 'APPROACH ENDED'
+    ? s.crash?.boom === null
+      ? 'MISSED THE ARMS'
+      : 'VEHICLE LOST'
     : s.remaining <= 0
       ? s.ship
         ? 'SHIP SECURED'
         : 'BOOSTER SECURED   /   TRANSFERRING TO STARSHIP'
       : s.landing
-        ? 'CENTER THE DOT  /  SOFT CONTACT BELOW 2.4 M/S'
+        ? 'CENTER THE DOT  /  WITHIN ' + game.skill.reach + ' M, BELOW ' + game.skill.speed + ' M/S'
         : '<kbd>WASD</kbd>STEER<kbd>SHIFT / CTRL</kbd>TRIM<kbd>C</kbd>CAMERA'
   if (guideTip !== tip) $('guide').innerHTML = guideTip = tip
   // The key hints step aside once flying is under way, and return on each new leg.
@@ -470,7 +494,7 @@ function loop(now) {
     hear(s, true)
     if (live()) programme(s)
     else if (!menu) hud(s)
-    if (game.failed || game.done) result()
+    if (game.over || game.done) result()
   }
   requestAnimationFrame(loop)
 }
@@ -489,7 +513,10 @@ if (import.meta.env.DEV)
     },
     seek(t) {
       go(-8)
+      // Nobody is steering on the way there.
+      game.level = 'assisted'
       this.advance(t)
+      game.level = level
       running = false
       this.render()
     },

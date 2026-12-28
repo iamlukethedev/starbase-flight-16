@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sample, Pilot, events } from '../src/mission.js'
+import { sample, Pilot, events, levels } from '../src/mission.js'
 const idle = { x: 0, z: 0, burn: 0 }
 function fly(p, stick = () => idle, dt = 1 / 90) {
   for (let i = 0; i < 210 / dt && !p.done && !p.failed; i++) p.step(dt, stick(p))
@@ -37,16 +37,51 @@ test('a missed catch stops play and requires a retry', () => {
       assert.equal(p.t, stopped)
     }
 })
-test('precision requires pilot correction, both catches reachable', () => {
-  for (let start of [69, 171]) {
-    assert.ok(fly(new Pilot(start, true)).failed)
-    let p = fly(new Pilot(start, true), (s) => ({
-      x: -s.x * 0.3 - s.vx * 0.1,
-      z: -s.z * 0.3 - s.vz * 0.1,
-      burn: 0,
-    }))
-    assert.ok(p.done)
+test('a lost vehicle falls, strikes the pad and burns before the result', () => {
+  for (const t of [69, 171]) {
+    const p = fly(new Pilot(t, 'pilot', 4))
+    assert.ok(p.failed && !p.over && p.crash.boom === null)
+    const from = p.crash.y
+    let steps = 0
+    while (p.crash.boom === null && steps++ < 1200) p.step(1 / 90, idle)
+    assert.ok(p.crash.y < from - 10 && p.crash.y >= 1)
+    assert.ok(Math.hypot(...p.crash.lean) > 0.1)
+    assert.ok(p.crash.x < 14, 'clear of the tower')
+    assert.match(p.telemetry().phase, /lost/)
+    assert.equal(p.over, false)
+    for (let i = 0; i < 90 * 7; i++) p.step(1 / 90, idle)
+    assert.equal(p.over, true)
   }
+})
+test('unassisted landings are lost without a pilot and won with a steady one', () => {
+  const steady = (s) => {
+    const lead = (k, v) => Math.max(-1, Math.min(1, -(s[k] + s[v]) * 1.5))
+    return { x: lead('x', 'vx'), z: lead('z', 'vz'), burn: 0 }
+  }
+  for (const level of ['pilot', 'expert'])
+    for (const start of [69, 171]) {
+      let won = 0
+      for (let seed = 1; seed <= 12; seed++) {
+        const alone = fly(new Pilot(start, level, seed), () => idle, 1 / 60)
+        assert.ok(start === 69 ? alone.failed : !alone.done)
+        const p = fly(
+          new Pilot(start, level, seed),
+          (s) => (start === 69 && s.t > 100 ? idle : steady(s)),
+          1 / 60,
+        )
+        const c = p.catches[0]
+        if (!c.cause) {
+          won++
+          assert.ok(c.error <= levels[level].reach)
+        }
+      }
+      assert.ok(won >= (level === 'pilot' ? 9 : 4), level + ' ' + start + ' ' + won)
+    }
+})
+test('the wind is the same for a seed and differs between seeds', () => {
+  const at = (seed) => new Pilot(171, 'pilot', seed).windAt(185)
+  assert.deepEqual(at(2), at(2))
+  assert.notDeepEqual(at(2), at(3))
 })
 test('engine transitions', () => {
   assert.deepEqual(

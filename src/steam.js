@@ -367,7 +367,7 @@ export function volumes(manager, compact) {
         ringed.render(renderer)
       }
       const launch = s.t < 32
-      const a = launch ? s.t + 3 : 6.5 + s.t - s.end
+      const a = launch ? s.t + 3 : 6.5 + s.t - s.end + (s.crash?.t ?? 0)
       if (!(s.cast && launch) && a > 0 && a < (launch ? 34 : 24) && s.alt < 6000 && !s.cast) {
         plumeU.age.value = a
         plumeU.strength.value = launch

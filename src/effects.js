@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { box, group, batch } from './models'
+import { explosion } from './explosion'
 import { medium, over } from './steam'
 import { clamp, smooth, lerp } from './mission'
 import { vapour } from './launchcloud'
@@ -380,8 +381,18 @@ function engineFire(v, ship, vol, compact) {
   // It hangs in the scene, not under its vehicle: a hidden vehicle would take its lamp out of the count,
   // and every material in the scene would be built again at that cut. It only goes dark instead.
   let power = 0
+  // A burning wreck borrows the lamp: { at, power, color, reach }.
+  const lamp = { wreck: null }
   const hung = new T.Matrix4().makeTranslation(0, -5, 0)
   light.updateMatrixWorld = () => {
+    const { wreck } = lamp
+    light.distance = wreck ? wreck.reach : 150
+    if (wreck) {
+      light.matrixWorld.makeTranslation(...wreck.at)
+      light.color.setHex(wreck.color)
+      light.intensity = wreck.power
+      return
+    }
     light.matrixWorld.multiplyMatrices(v.p.matrixWorld, hung)
     light.intensity = v.p.visible ? power : 0
   }
@@ -399,10 +410,12 @@ function engineFire(v, ship, vol, compact) {
     level = 0,
     held = 0,
     before = 0
-  return (want, s, trim, frost, clock) => {
+  const run = (want, s, trim, frost, clock) => {
     // Engines take a fraction of a second to light and to die away.
-    const dt = s.t - before
-    before = s.t
+    // The mission clock stands still while a missed vehicle falls.
+    const time = s.t + (s.crash?.t ?? 0),
+      dt = time - before
+    before = time
     if (dt < 0 || dt > 0.6) {
       level = want > 0 ? 1 : 0
       held = want
@@ -508,11 +521,13 @@ function engineFire(v, ship, vol, compact) {
         : 0
     if (fire.o.visible) fire.place(v.p, clock)
   }
+  return Object.assign(run, { lamp })
 }
 export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
   const b = engineFire(booster, false, vol, compact),
     u = engineFire(ship, true, vol, compact)
   const val = (value) => ({ value })
+  const wreck = explosion(scene, m, vol, compact, volume)
   const boil = volume(vol, vents, { dense: val(0) }, compact ? 26 : 60)
   boil.u.low.value.set(-50, 2, -17)
   boil.u.top.value.set(-3.4, 96, 21)
@@ -535,7 +550,7 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
     batch(g)
     return g
   })
-  return (s, clock, cam, trim) => {
+  const run = (s, clock, cam, trim) => {
     vol.uniforms.eye.value.copy(cam.position)
     const cold = smooth(5, 0.5, s.t)
     const pour = s.cast ? smooth(20, 17.6, s.v) : 0
@@ -568,6 +583,19 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
       0,
       clock,
     )
+    const age = wreck.set(s.crash, clock)
+    if (age) {
+      const { x, y, z } = s.crash,
+        beat = 1 + 0.12 * Math.sin(clock * 23) + 0.08 * Math.sin(clock * 41),
+        glow = 26000 * Math.exp(-age * 1.1) + 60000 * Math.exp(-age * 9)
+      b.lamp.wreck = { at: [x - 12, y + 26, z + 16], power: glow * beat, color: 0xff8a3c, reach: 420 }
+      u.lamp.wreck = {
+        at: [x + 4, 9, z + 14],
+        power: 2600 * Math.exp(-age * 0.35) * beat,
+        color: 0xff6a22,
+        reach: 150,
+      }
+    } else b.lamp.wreck = u.lamp.wreck = null
     // Vapour forms in the cold humid layer and thins out toward the stratosphere.
     const dense = s.cast || s.ship || s.t > 34 ? 0 : smooth(2600, 7600, s.alt) * smooth(31000, 15000, s.alt)
     trail.o.visible = dense > 0.004
@@ -614,6 +642,7 @@ export function effects(scene, tex, m, booster, ship, uniforms, vol, compact) {
         )
     })
   }
+  return Object.assign(run, { warm: wreck.warm })
 }
 // Attitude during deployment. Released satellites keep it when the ship later turns away.
 const release = new T.Quaternion().setFromEuler(new T.Euler(0, 0, -Math.PI / 2))
